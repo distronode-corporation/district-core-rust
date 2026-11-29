@@ -472,13 +472,7 @@ impl SchedulingAdmin {
     /// Stops waiting for every answer `drop` names: a read superseded by a new
     /// one, or a section closed.
     fn forget(&mut self, tickets: &mut Tickets, drop: impl Fn(&Pending) -> bool) {
-        self.pending.retain(|(ticket, pending)| {
-            let keep = !drop(pending);
-            if !keep {
-                tickets.forget(Slot::SchedulingAdmin, *ticket);
-            }
-            keep
-        });
+        forget(&mut self.pending, tickets, drop);
     }
 
     /// What `ticket`'s answer was for, if it is still awaited.
@@ -494,6 +488,22 @@ impl SchedulingAdmin {
         (*section == SchedulingSection::Bookings && self.bookings.is_none())
             || (*section == SchedulingSection::EventTypes && self.event_types.is_none())
     }
+}
+
+/// [`SchedulingAdmin::forget`] on the awaited answers alone, for a section
+/// that holds its own part of the admin borrowed meanwhile.
+fn forget(
+    pending: &mut Vec<(Ticket, Pending)>,
+    tickets: &mut Tickets,
+    drop: impl Fn(&Pending) -> bool,
+) {
+    pending.retain(|(ticket, pending)| {
+        let keep = !drop(pending);
+        if !keep {
+            tickets.forget(Slot::SchedulingAdmin, *ticket);
+        }
+        keep
+    });
 }
 
 impl SignedIn {
