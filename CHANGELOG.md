@@ -23,6 +23,9 @@ variant, or a field of one. Those take a new major version.
   carries its transparency log entry and `gitsign verify-tag` checks it without a Rekor
   search. The first run, for v14.0.0, signed the tag and then could not find the entry
   by search, so it pushed nothing.
+- Scheduling team: closing the archive dialog, or opening another, forgets the
+  upcoming-bookings count it still awaited, so a late answer no longer fills another
+  host's dialog or clears the block a newer count set (#124).
 
 ## [14.0.0] - 2026-11-22
 

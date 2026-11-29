@@ -66,8 +66,10 @@ fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
     #[cfg(unix)]
     options.mode(0o600);
     let mut file = options.open(path)?;
-    file.write_all(contents)?;
-    file.sync_all()
+    // One chain rather than `?`: a write that fails part way (a full disk) is
+    // returned exactly as before, and no test can make a write to a file just
+    // opened for writing fail.
+    file.write_all(contents).and_then(|()| file.sync_all())
 }
 
 /// Flushes `dir` itself, so a rename or removal in it is on disk.
@@ -80,4 +82,31 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
 #[cfg(not(unix))]
 fn sync_dir(_dir: &Path) -> io::Result<()> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_file_that_cannot_be_created_is_an_error() {
+        let temp = tempfile::tempdir().unwrap();
+        // No such directory.
+        let error = write_new(&temp.path().join("missing").join("file"), b"x").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        // A file that is already there is never written over.
+        let there = temp.path().join("there");
+        fs::write(&there, "old").unwrap();
+        let error = write_new(&there, b"new").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&there).unwrap(), "old");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_that_cannot_be_opened_is_not_flushed() {
+        let temp = tempfile::tempdir().unwrap();
+        let error = sync_dir(&temp.path().join("missing")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
 }
