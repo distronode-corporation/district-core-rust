@@ -8,7 +8,7 @@
 use district_api::ApiError;
 use district_core::Tone;
 use district_core::scheduling_admin::{
-    ArchiveDialog, MemberState, TEAM_NAME_MAX, TeamDialog, TeamEditor, TeamEvent,
+    ArchiveDialog, MemberState, SectionLoad, TEAM_NAME_MAX, TeamDialog, TeamEditor, TeamEvent,
     TeamMembersDialog, TeamSection, WriteState, workspace_role_label,
 };
 use district_core::{Effect, Event, Model, SchedulingAdminEvent, SchedulingSection, Ticket};
@@ -764,8 +764,102 @@ fn an_account_is_archived_only_with_no_upcoming_booking() {
     assert_eq!(sent(&effects).len(), 2);
 }
 
+/// The team section open with two live hosts, `sched-user-contract` and
+/// `sched-user-second`, and no workspace members.
+fn two_hosts() -> Model {
+    let (mut model, effects) = open("agency", SchedulingSection::Team);
+    let second = SchedulingUser {
+        id: "sched-user-second".into(),
+        email: "second@example.com".into(),
+        name: "Second Host".into(),
+        ..users()[0].clone()
+    };
+    answer(
+        &mut model,
+        ticket_for(&effects, |r| {
+            matches!(r, SchedulingAdminRequest::Users { .. })
+        }),
+        done(SchedulingAdminData::Users(vec![users()[0].clone(), second])),
+    );
+    members_answer(
+        &mut model,
+        &effects,
+        Ok(MemberListResponse {
+            success: true,
+            members: Vec::new(),
+        }),
+    );
+    model
+}
+
 #[test]
-fn an_archive_asked_about_is_not_sent_once_bookings_show_up() {
+fn a_closed_archive_dialogs_count_does_not_land_on_another_hosts() {
+    let mut model = two_hosts();
+    let first = team(
+        &mut model,
+        TeamEvent::OpenArchive("sched-user-contract".into()),
+    );
+    team(&mut model, TeamEvent::CloseDialog);
+    let second = team(
+        &mut model,
+        TeamEvent::OpenArchive("sched-user-second".into()),
+    );
+    // The first host's count, with no bookings, arrives first: it is no
+    // longer awaited.
+    answer(
+        &mut model,
+        sent(&first)[0].0,
+        done(SchedulingAdminData::UpcomingBookings(Vec::new())),
+    );
+    assert_eq!(archive(&model).user_id, "sched-user-second");
+    assert_eq!(archive(&model).upcoming, SectionLoad::Loading);
+    team(&mut model, TeamEvent::AskArchive);
+    assert!(!archive(&model).confirming);
+    assert!(team(&mut model, TeamEvent::ConfirmArchive).is_empty());
+    answer(
+        &mut model,
+        sent(&second)[0].0,
+        done(SchedulingAdminData::UpcomingBookings(upcoming())),
+    );
+    assert_eq!(
+        archive(&model).blocked_reason(),
+        Some("Reassign or cancel their upcoming bookings first.")
+    );
+}
+
+#[test]
+fn an_older_count_cannot_clear_the_block_a_newer_one_set() {
+    let mut model = read("agency");
+    let older = team(
+        &mut model,
+        TeamEvent::OpenArchive("sched-user-contract".into()),
+    );
+    team(&mut model, TeamEvent::CloseDialog);
+    let newer = team(
+        &mut model,
+        TeamEvent::OpenArchive("sched-user-contract".into()),
+    );
+    answer(
+        &mut model,
+        sent(&newer)[0].0,
+        done(SchedulingAdminData::UpcomingBookings(upcoming())),
+    );
+    // The older count, with no bookings, lands late.
+    answer(
+        &mut model,
+        sent(&older)[0].0,
+        done(SchedulingAdminData::UpcomingBookings(Vec::new())),
+    );
+    assert_eq!(
+        archive(&model).blocked_reason(),
+        Some("Reassign or cancel their upcoming bookings first.")
+    );
+    team(&mut model, TeamEvent::AskArchive);
+    assert!(team(&mut model, TeamEvent::ConfirmArchive).is_empty());
+}
+
+#[test]
+fn an_archive_dialog_opened_again_awaits_only_its_own_count() {
     let mut model = read("agency");
     let first = team(
         &mut model,
@@ -782,16 +876,19 @@ fn an_archive_asked_about_is_not_sent_once_bookings_show_up() {
     );
     team(&mut model, TeamEvent::AskArchive);
     assert!(archive(&model).confirming);
-    // The first count lands late, with bookings.
+    // The first dialog's count lands late, with bookings, and is ignored.
     answer(
         &mut model,
         sent(&first)[0].0,
         done(SchedulingAdminData::UpcomingBookings(upcoming())),
     );
-    assert!(team(&mut model, TeamEvent::ConfirmArchive).is_empty());
+    assert_eq!(archive(&model).blocked_reason(), None);
+    let effects = team(&mut model, TeamEvent::ConfirmArchive);
     assert_eq!(
-        archive(&model).blocked_reason(),
-        Some("Reassign or cancel their upcoming bookings first.")
+        sent(&effects)[0].1,
+        SchedulingAdminRequest::ArchiveUser {
+            id: "sched-user-contract".into()
+        }
     );
 }
 

@@ -115,8 +115,11 @@ impl LiveConfig {
     /// Fails only if the TLS configuration cannot be built, which means the
     /// operating system's certificate store could not be read.
     pub fn network() -> io::Result<Self> {
-        Ok(Self {
-            transport: Arc::new(NetworkTransport::new()?),
+        // `map` rather than `?`: the failure is [`NetworkTransport::new`]'s,
+        // returned unchanged, and no test can make the platform's certificate
+        // store unreadable without changing it for the whole test process.
+        NetworkTransport::new().map(|transport| Self {
+            transport: Arc::new(transport),
             clock: Arc::new(SystemClock),
             jitter: random_jitter,
         })

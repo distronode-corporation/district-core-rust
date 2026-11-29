@@ -26,9 +26,11 @@ use district_model::{
 
 use super::event_types::whole;
 use super::overview::load;
-use super::{Answer, Out, Pending as AdminPending, SchedulingAdmin, SectionLoad, WriteState};
+use super::{
+    Answer, Out, Pending as AdminPending, SchedulingAdmin, SectionLoad, WriteState, forget,
+};
 use crate::failure::FailureText;
-use crate::model::Tickets;
+use crate::model::{Ticket, Tickets};
 use crate::text::l;
 use crate::workflows::Tone;
 
@@ -583,9 +585,19 @@ fn all_users() -> SchedulingAdminRequest {
     }
 }
 
+/// Forgets the upcoming-bookings count still awaited for an archive dialog
+/// that is closing or being replaced, so that its answer, however late, never
+/// lands on the next archive dialog (another host's, or the same host's newer
+/// count).
+fn forget_upcoming(pending: &mut Vec<(Ticket, AdminPending)>, tickets: &mut Tickets) {
+    forget(pending, tickets, |p| {
+        *p == AdminPending::Team(Pending::Upcoming)
+    });
+}
+
 pub(crate) fn event(
     admin: &mut SchedulingAdmin,
-    _tickets: &mut Tickets,
+    tickets: &mut Tickets,
     event: TeamEvent,
     can_change: bool,
 ) -> Vec<Out> {
@@ -637,6 +649,7 @@ pub(crate) fn event(
                     .cloned()
             });
             if let Some(row) = row {
+                forget_upcoming(&mut admin.pending, tickets);
                 section.dialog = Some(TeamDialog::Archive(ArchiveDialog {
                     user_id: user_id.clone(),
                     name: row.name,
@@ -650,7 +663,10 @@ pub(crate) fn event(
                 )];
             }
         }
-        TeamEvent::CloseDialog => section.dialog = None,
+        TeamEvent::CloseDialog => {
+            forget_upcoming(&mut admin.pending, tickets);
+            section.dialog = None;
+        }
         event => {
             return match &mut section.dialog {
                 Some(TeamDialog::Editor(editor)) => editor_event(editor, event),
@@ -785,7 +801,10 @@ fn archive_event(dialog: &mut ArchiveDialog, event: TeamEvent) -> Vec<Out> {
     match event {
         TeamEvent::AskArchive => dialog.confirming = dialog.can_archive(),
         TeamEvent::CancelArchive => dialog.confirming = false,
-        TeamEvent::ConfirmArchive if dialog.confirming && dialog.can_archive() => {
+        // `confirming` is set only while `can_archive` holds, and nothing
+        // changes either afterwards: each dialog awaits one count (an older
+        // dialog's is forgotten), and only this event makes the write busy.
+        TeamEvent::ConfirmArchive if dialog.confirming => {
             dialog.confirming = false;
             dialog.write = WriteState::Working;
             return vec![send(

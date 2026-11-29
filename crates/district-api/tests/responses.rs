@@ -197,6 +197,17 @@ async fn a_rate_limit_reads_retry_after_as_a_date() {
             "{unreadable}"
         );
     }
+    // A value that is not visible ASCII cannot be read as text at all.
+    let error = call(ResponseTemplate::new(429).insert_header("Retry-After", b"12\xff".as_slice()))
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        ApiError::RateLimited {
+            retry_after: None,
+            ..
+        }
+    ));
     let error = call(ResponseTemplate::new(429)).await.unwrap_err();
     assert!(matches!(
         error,
