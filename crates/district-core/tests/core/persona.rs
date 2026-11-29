@@ -23,7 +23,7 @@ use serde_json::json;
 use crate::settings::{open, settings_row, unchanged};
 use crate::support::{
     AGENCY, USER, VIEWER, connect, fixture, loaded, media, pick, ring_here, ringing, server_error,
-    service, signed_in, ticket, without_calls,
+    service, signed_in, ticket, without_calls, workspace_list,
 };
 
 const DEEPGRAM: &str = "deepgram-pipeline";
@@ -964,8 +964,7 @@ fn editing_during_an_audition_keeps_its_room() {
 
 /// The persona opened, its dialog too, by a member the overview read as an
 /// agency member in a workspace the list says they only view; then a read of
-/// the list fails, so the list's role is the one that counts, and the section
-/// stays on screen.
+/// the list fails, so the list's role is the one that counts.
 fn narrowed() -> Model {
     let (mut model, _) = loaded(VIEWER, "agency");
     let refresh = model.update(Event::Refresh);
@@ -986,6 +985,7 @@ fn narrowed() -> Model {
         result: Ok(settings_row()),
     });
     event(&mut model, PersonaEvent::OpenPreview);
+    assert!(signed_in(&model).persona.is_some());
     model.update(Event::WorkspacesLoaded {
         ticket: list,
         remembered: None,
@@ -994,26 +994,65 @@ fn narrowed() -> Model {
     model
 }
 
-/// A member who may no longer change the workspace changes nothing on the
-/// persona still showing.
+/// A member whose role narrowed when the list could not be read does not stay
+/// on a screen the role does not allow: they are taken to the overview, which
+/// says why, and the persona is closed, so its controls are gone with it.
 #[test]
-fn a_member_whose_role_narrowed_changes_nothing_on_the_persona() {
+fn a_member_whose_role_narrowed_on_a_failed_read_leaves_the_persona() {
     let mut model = narrowed();
     assert!(!signed_in(&model).capabilities().can_change);
-    assert!(text(&mut model, PersonaText::Name, "Grace").is_empty());
-    assert_eq!(persona(&model).value(PersonaText::Name), "Ada");
+    assert_eq!(signed_in(&model).route, Route::Overview);
+    assert!(signed_in(&model).persona.is_none());
     assert!(event(&mut model, PersonaEvent::ClosePreview).is_empty());
-    assert_eq!(persona(&model).preview, Some(PersonaPreview::Idle));
+    // Nor can they go back to it.
+    model.update(Event::Navigate(Route::Workspace(WorkspaceSection::Persona)));
+    assert_eq!(signed_in(&model).route, Route::Overview);
 }
 
-/// In a build without calls, Start is not even answered with its failure for
-/// a member who may no longer change the workspace.
+/// The same when the list is read but the overview then cannot be.
 #[test]
-fn a_build_without_calls_answers_no_start_for_a_member_whose_role_narrowed() {
-    without_calls(|| {
-        let mut model = narrowed();
-        assert!(persona(&model).can_start_preview());
-        assert!(event(&mut model, PersonaEvent::StartPreview).is_empty());
-        assert_eq!(persona(&model).preview, Some(PersonaPreview::Idle));
+fn a_member_whose_role_narrowed_on_a_failed_overview_leaves_the_persona() {
+    let (mut model, _) = loaded(VIEWER, "agency");
+    let refresh = model.update(Event::Refresh);
+    model.update(Event::Navigate(Route::Workspace(WorkspaceSection::Persona)));
+    assert!(signed_in(&model).persona.is_some());
+    let listed = model.update(Event::WorkspacesLoaded {
+        ticket: pick(&refresh, |effect| {
+            matches!(effect, Effect::LoadWorkspaces { .. })
+        }),
+        remembered: Some(VIEWER.to_owned()),
+        result: Ok(workspace_list()),
     });
+    assert!(
+        signed_in(&model).persona.is_some(),
+        "the read overview still counts"
+    );
+    model.update(Event::OverviewLoaded {
+        ticket: pick(&listed, |effect| {
+            matches!(effect, Effect::LoadOverview { .. })
+        }),
+        result: Err(server_error()),
+    });
+    assert_eq!(signed_in(&model).route, Route::Overview);
+    assert!(signed_in(&model).persona.is_none());
+}
+
+/// A failed read that leaves the role as it was leaves the screen open.
+#[test]
+fn a_failed_read_with_the_same_role_keeps_the_persona() {
+    let (mut model, _) = loaded(AGENCY, "agency");
+    let refresh = model.update(Event::Refresh);
+    model.update(Event::Navigate(Route::Workspace(WorkspaceSection::Persona)));
+    model.update(Event::WorkspacesLoaded {
+        ticket: pick(&refresh, |effect| {
+            matches!(effect, Effect::LoadWorkspaces { .. })
+        }),
+        remembered: None,
+        result: Err(server_error()),
+    });
+    assert_eq!(
+        signed_in(&model).route,
+        Route::Workspace(WorkspaceSection::Persona)
+    );
+    assert!(signed_in(&model).persona.is_some());
 }

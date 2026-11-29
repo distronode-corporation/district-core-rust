@@ -19,6 +19,10 @@ variant, or a field of one. Those take a new major version.
 
 ### Fixed
 
+- A refresh that fails (the workspace list, or the overview, including one for another
+  workspace) leaves a screen the member's role no longer allows, as a read overview
+  that narrows the role already did, instead of leaving it open with every control
+  ignored (#125).
 - The Release workflow signs the tag in gitsign's offline Rekor mode, so the signature
   carries its transparency log entry and `gitsign verify-tag` checks it without a Rekor
   search. The first run, for v14.0.0, signed the tag and then could not find the entry

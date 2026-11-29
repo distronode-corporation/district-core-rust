@@ -410,10 +410,10 @@ fn addresses_and_roles() {
 }
 
 /// A member the overview read as an agency member, in a workspace the list says
-/// they only view, renames nothing once a read of the list fails and the list's
-/// role is the one that counts (issue #125 asks whether the section should stay).
+/// they only view, is taken off the members section once a read of the list
+/// fails and the list's role is the one that counts, and renames nothing.
 #[test]
-fn a_rename_by_a_member_whose_role_narrowed_sends_nothing() {
+fn a_member_whose_role_narrowed_leaves_the_members_and_renames_nothing() {
     let (mut model, _) = loaded(VIEWER, "agency");
     let refresh = model.update(Event::Refresh);
     let list = pick(&refresh, |effect| {
@@ -432,6 +432,7 @@ fn a_rename_by_a_member_whose_role_narrowed_sends_nothing() {
         result: Err(server_error()),
     });
     assert!(!signed_in(&model).capabilities().can_rename_workspace);
+    assert_eq!(signed_in(&model).route, Route::Overview);
+    assert!(signed_in(&model).members.is_none());
     assert!(event(&mut model, MembersEvent::Rename).is_empty());
-    assert_eq!(members(&model).write, SaveState::Idle);
 }
