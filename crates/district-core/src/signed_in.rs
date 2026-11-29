@@ -702,8 +702,7 @@ impl SignedIn {
             .as_deref()
             .is_some_and(|served| served != active)
         {
-            self.overview = OverviewScreen::Failed(workspace_mismatch());
-            return stay();
+            return Next::Stay(self.overview_failure(workspace_mismatch(), tickets));
         }
         let show_finish_setup = matches!(
             &self.overview,
@@ -716,14 +715,7 @@ impl SignedIn {
             show_finish_setup,
             refreshing: false,
         });
-        // The role may have narrowed since the screen was opened. The screen is
-        // left, not just hidden: a help desk ticket or a support request the
-        // role may no longer read must not stay in memory behind the overview.
-        let mut effects = Vec::new();
-        if !self.capabilities().allows(&self.route) {
-            effects = self.leave(&Route::Overview, tickets);
-            self.route = Route::Overview;
-        }
+        let mut effects = self.leave_if_not_allowed(tickets);
         // After the overview, and never in its way: for everyone but the owner
         // the answer is a refusal, which must neither delay nor fail the screen.
         let ticket = tickets.issue(Slot::Setup);
@@ -888,11 +880,29 @@ impl SignedIn {
             ApiError::NotFound(_) => {
                 Next::Stay(self.close_workspace(WorkspacesState::NoWorkspaces, tickets))
             }
-            other => {
-                self.overview = OverviewScreen::Failed(FailureText::from_api_error(other));
-                stay()
-            }
+            other => Next::Stay(self.overview_failure(FailureText::from_api_error(other), tickets)),
         }
+    }
+
+    /// The overview cannot be shown, for `failure`. Its role no longer counts:
+    /// until it is read again the workspace list's role does, which may be
+    /// narrower, so a screen that role does not allow is left, as when a read
+    /// overview narrows it.
+    fn overview_failure(&mut self, failure: FailureText, tickets: &mut Tickets) -> Vec<Effect> {
+        self.overview = OverviewScreen::Failed(failure);
+        self.leave_if_not_allowed(tickets)
+    }
+
+    /// The role may have narrowed since the screen was opened. The screen is
+    /// left, not just hidden: a help desk ticket or a support request the role
+    /// may no longer read must not stay in memory behind the overview.
+    fn leave_if_not_allowed(&mut self, tickets: &mut Tickets) -> Vec<Effect> {
+        if self.capabilities().allows(&self.route) {
+            return Vec::new();
+        }
+        let effects = self.leave(&Route::Overview, tickets);
+        self.route = Route::Overview;
+        effects
     }
 
     /// The workspace list could not be read. An open workspace stays open, with
@@ -905,8 +915,7 @@ impl SignedIn {
         if !open || matches!(error, ApiError::NotFound(_)) {
             return self.close_workspace(workspaces::failed(error), tickets);
         }
-        self.overview = OverviewScreen::Failed(FailureText::from_api_error(error));
-        Vec::new()
+        self.overview_failure(FailureText::from_api_error(error), tickets)
     }
 
     /// No workspace is open any more: `state` says why.
