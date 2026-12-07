@@ -545,7 +545,9 @@ pub(crate) enum Pending {
     TeamWrite(&'static str),
     Removed,
     Upcoming,
-    Archive,
+    /// An archive of this scheduler user's account: its answer belongs to
+    /// their dialog only, however late it lands.
+    Archive(String),
 }
 
 fn send(pending: Pending, request: SchedulingAdminRequest) -> Out {
@@ -808,7 +810,7 @@ fn archive_event(dialog: &mut ArchiveDialog, event: TeamEvent) -> Vec<Out> {
             dialog.confirming = false;
             dialog.write = WriteState::Working;
             return vec![send(
-                Pending::Archive,
+                Pending::Archive(dialog.user_id.clone()),
                 SchedulingAdminRequest::ArchiveUser {
                     id: dialog.user_id.clone(),
                 },
@@ -886,25 +888,40 @@ fn team_answer(section: &mut TeamSection, pending: Pending, answer: Answer) -> V
         (Pending::Upcoming, Some(TeamDialog::Archive(dialog))) => {
             dialog.upcoming = load(answer, data!(UpcomingBookings));
         }
+        // The answer lands only on the archive dialog for the same account:
+        // the dialog it was sent from may have closed, and another host's
+        // opened, before it arrives (#129). An archive that went through
+        // changes the list whatever is open, so it is read again.
         // The scheduler refuses an archive for several reasons it does not
         // name: an unknown refusal names them all.
-        (Pending::Archive, Some(TeamDialog::Archive(dialog))) => match answer {
-            Ok(_) => {
-                dialog.write = WriteState::Done(if dialog.name.is_empty() {
-                    ss::team_archive_done(l()).to_owned()
-                } else {
-                    ss::team_archive_done_named(l(), &dialog.name)
-                });
-                return reread(section);
+        (Pending::Archive(user_id), dialog) => {
+            let own = match dialog {
+                Some(TeamDialog::Archive(dialog)) if dialog.user_id == user_id => Some(dialog),
+                _ => None,
+            };
+            match answer {
+                Ok(_) => {
+                    if let Some(dialog) = own {
+                        dialog.write = WriteState::Done(if dialog.name.is_empty() {
+                            ss::team_archive_done(l()).to_owned()
+                        } else {
+                            ss::team_archive_done_named(l(), &dialog.name)
+                        });
+                    }
+                    return reread(section);
+                }
+                Err(failure) => {
+                    if let Some(dialog) = own {
+                        dialog.write =
+                            WriteState::Failed(if failure.message == ss::failure_unknown(l()) {
+                                FailureText::final_(ss::team_archive_refused(l()))
+                            } else {
+                                failure
+                            });
+                    }
+                }
             }
-            Err(failure) => {
-                dialog.write = WriteState::Failed(if failure.message == ss::failure_unknown(l()) {
-                    FailureText::final_(ss::team_archive_refused(l()))
-                } else {
-                    failure
-                });
-            }
-        },
+        }
         // An answer for a dialog that has closed.
         _ => {}
     }

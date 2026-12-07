@@ -892,6 +892,80 @@ fn an_archive_dialog_opened_again_awaits_only_its_own_count() {
     );
 }
 
+/// `sched-user-contract`'s archive confirmed and sent, then its dialog
+/// closed and `sched-user-second`'s opened before the answer lands. Returns
+/// the archive's ticket.
+fn archive_sent_then_another_hosts_dialog_opened(model: &mut Model) -> Ticket {
+    let effects = team(model, TeamEvent::OpenArchive("sched-user-contract".into()));
+    answer(
+        model,
+        sent(&effects)[0].0,
+        done(SchedulingAdminData::UpcomingBookings(Vec::new())),
+    );
+    team(model, TeamEvent::AskArchive);
+    let effects = team(model, TeamEvent::ConfirmArchive);
+    let (ticket, request) = sent(&effects)[0].clone();
+    assert_eq!(
+        request,
+        SchedulingAdminRequest::ArchiveUser {
+            id: "sched-user-contract".into()
+        }
+    );
+    team(model, TeamEvent::CloseDialog);
+    team(model, TeamEvent::OpenArchive("sched-user-second".into()));
+    ticket
+}
+
+#[test]
+fn an_archive_that_went_through_does_not_land_on_another_hosts_dialog() {
+    let mut model = two_hosts();
+    let ticket = archive_sent_then_another_hosts_dialog_opened(&mut model);
+    let effects = answer(
+        &mut model,
+        ticket,
+        done(SchedulingAdminData::Done(SchedulingOk { ok: true })),
+    );
+    assert_eq!(archive(&model).user_id, "sched-user-second");
+    assert_eq!(archive(&model).write, WriteState::Idle);
+    // The archive changed the list all the same, so it is read again.
+    assert_eq!(sent(&effects).len(), 2);
+    assert_eq!(section(&model).users, SectionLoad::Loading);
+}
+
+#[test]
+fn a_refused_archive_does_not_land_on_another_hosts_dialog() {
+    let mut model = two_hosts();
+    let ticket = archive_sent_then_another_hosts_dialog_opened(&mut model);
+    let effects = answer(&mut model, ticket, refused("not_a_known_refusal"));
+    assert_eq!(archive(&model).user_id, "sched-user-second");
+    assert_eq!(archive(&model).write, WriteState::Idle);
+    assert!(sent(&effects).is_empty());
+}
+
+#[test]
+fn an_archive_answered_with_no_dialog_open_still_reads_the_list_again() {
+    let mut model = two_hosts();
+    let effects = team(
+        &mut model,
+        TeamEvent::OpenArchive("sched-user-contract".into()),
+    );
+    answer(
+        &mut model,
+        sent(&effects)[0].0,
+        done(SchedulingAdminData::UpcomingBookings(Vec::new())),
+    );
+    team(&mut model, TeamEvent::AskArchive);
+    let effects = team(&mut model, TeamEvent::ConfirmArchive);
+    team(&mut model, TeamEvent::CloseDialog);
+    let effects = answer(
+        &mut model,
+        sent(&effects)[0].0,
+        done(SchedulingAdminData::Done(SchedulingOk { ok: true })),
+    );
+    assert!(section(&model).dialog.is_none());
+    assert_eq!(sent(&effects).len(), 2);
+}
+
 #[test]
 fn an_account_with_no_name_or_address_is_archived_unnamed() {
     let (mut model, effects) = open("agency", SchedulingSection::Team);
