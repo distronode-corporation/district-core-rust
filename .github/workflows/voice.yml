@@ -74,8 +74,10 @@ jobs:
       # ruleset or the merge queue reads a job that reports `skipped`.
       # The pull request's change is the merge commit against its first parent
       # (the base branch it was merged onto), the same files a `paths:` filter
-      # reads. Anything unexpected (no merge commit, a failed diff) builds the
-      # engine: this fails closed.
+      # reads; `--no-renames` lists a moved file under its old path as well as
+      # its new one, so moving a file out of the engine still builds it.
+      # Anything unexpected (no merge commit, a failed diff) builds the engine:
+      # this fails closed.
       - name: Does this change touch the engine?
         id: scope
         env:
@@ -85,23 +87,26 @@ jobs:
           heavy=true
           if [ "$EVENT_NAME" = pull_request ]; then
             if git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
-              changed="$(git diff --name-only 'HEAD^1' HEAD)"
-              heavy=false
-              while IFS= read -r path; do
-                case "$path" in
-                  crates/district-call/* | crates/district-core/* | \
-                  crates/district-model/* | crates/district-auth/* | \
-                  contracts/* | Cargo.toml | Cargo.lock | coverage-floors.toml | \
-                  scripts/check-coverage.py | scripts/fetch-libwebrtc.sh | \
-                  .github/actions/install-clang-21/* | \
-                  .github/actions/install-cargo-llvm-cov/* | \
-                  .github/workflows/voice.yml)
-                    echo "The engine is built: $path changed."
-                    heavy=true
-                    break
-                    ;;
-                esac
-              done <<< "$changed"
+              if ! changed="$(git diff --name-only --no-renames 'HEAD^1' HEAD)"; then
+                echo "::warning::The diff failed, so the engine is built."
+              else
+                heavy=false
+                while IFS= read -r path; do
+                  case "$path" in
+                    crates/district-call/* | crates/district-core/* | \
+                    crates/district-model/* | crates/district-auth/* | \
+                    contracts/* | Cargo.toml | Cargo.lock | coverage-floors.toml | \
+                    scripts/check-coverage.py | scripts/fetch-libwebrtc.sh | \
+                    .github/actions/install-clang-21/* | \
+                    .github/actions/install-cargo-llvm-cov/* | \
+                    .github/workflows/voice.yml)
+                      echo "The engine is built: $path changed."
+                      heavy=true
+                      break
+                      ;;
+                  esac
+                done <<< "$changed"
+              fi
             else
               echo "::warning::The checkout is not a merge commit, so the engine is built."
             fi
