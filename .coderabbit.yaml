@@ -13,6 +13,6 @@ reviews:
   path_instructions:
     - path: "**/deny.toml"
       instructions: >-
-        Every new advisory ignore or licence exception carries the reason it is
-        tolerated and what would retire it, as the header of this file requires;
-        flag one that does not.
+        Every new advisory ignore carries the reason it is tolerated and what
+        would retire it, as the header of this file requires; flag one that does
+        not, and flag a new licence exception that states no reason.
