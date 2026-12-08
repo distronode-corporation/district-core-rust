@@ -17,6 +17,13 @@ variant, or a field of one. Those take a new major version.
 
 ## [Unreleased]
 
+### Security
+
+- serde_json 1.0.157, which fixes RUSTSEC-2026-0649 (a `RawValue` deserialized from a map skipped
+  JSON validation) and RUSTSEC-2026-0650 (parsing a `Value` from untrusted input could overflow
+  the stack). The workspace now requires serde_json 1.0.157 or later, so an app that builds
+  against these crates gets the fix too.
+
 ### Fixed
 
 - A refresh that fails (the workspace list, or the overview, including one for another
