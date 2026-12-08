@@ -30,6 +30,11 @@ variant, or a field of one. Those take a new major version.
 - Scheduling team: closing the archive dialog, or opening another, forgets the
   upcoming-bookings count it still awaited, so a late answer no longer fills another
   host's dialog or clears the block a newer count set (#124).
+- Scheduling team: an archive's answer lands only on the archive dialog for the same
+  account. Before, closing the dialog while the archive was in flight and opening
+  another host's showed the first archive's "closed" (or its refusal) on the second
+  host's dialog. An archive that went through still reads the team list again,
+  whatever dialog is open (#129).
 
 ## [14.0.0] - 2026-11-22
 
