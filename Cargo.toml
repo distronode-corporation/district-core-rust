@@ -59,7 +59,7 @@ district-l10n = { path = "crates/district-l10n" }
 district-crash = { path = "crates/district-crash" }
 
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 # sha2 fingerprints the refresh token (district-auth) and names the saved
 # reads' files (district-host); in tests it also checks contracts/SHA256SUMS.
 # syn is test-only: it reads district-model's own source to prove every type it
