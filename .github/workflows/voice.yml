@@ -23,41 +23,36 @@ name: Voice
 # its own.
 #
 # Run by hand, weekly (a new libwebrtc or livekit-server behaviour shows up
-# without a change here), and on changes to what the engine is made of. Minutes
-# are metered while the repository is private, so it is one job, and its paths
-# are the engine's: district-call, and what its tests drive through it (the core
-# model and session, the data types, sign-in, and the contract fixtures they
-# read). The list is written once, under `pull_request`, and `push` reuses it
-# with a YAML anchor, which GitHub Actions has accepted since September 2025.
+# without a change here), on every push to main, in the merge queue, and on every
+# pull request, because `voice` is a check a ruleset can require: a workflow held
+# back by a `paths:` filter never reports, and a required check that never reports
+# leaves the pull request waiting. So the job always runs and always reports, and
+# its first step decides whether the engine is built at all. On a pull request it
+# is built only when the change touches what the engine is made of: district-call,
+# what its tests drive through it (the core model and session, the data types,
+# sign-in, and the contract fixtures they read), the build inputs, and this
+# workflow, so an edit here proves itself. Any other pull request skips the heavy
+# steps and the job passes in seconds. Every other event (push, merge queue,
+# schedule, by hand) builds and tests the engine.
 on:
   workflow_dispatch:
   schedule:
     - cron: "23 6 * * 1"
   pull_request:
-    paths: &engine-paths
-      - "crates/district-call/**"
-      - "crates/district-core/**"
-      - "crates/district-model/**"
-      - "crates/district-auth/**"
-      - "contracts/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "coverage-floors.toml"
-      - "scripts/check-coverage.py"
-      - "scripts/fetch-libwebrtc.sh"
-      - ".github/actions/install-clang-21/**"
-      - ".github/actions/install-cargo-llvm-cov/**"
-      - ".github/workflows/voice.yml"
   push:
     branches: [main]
-    paths: *engine-paths
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
 
+# Per ref, and pull requests and merge-queue runs cancel in flight, as in ci.yml: a
+# re-queued entry reuses its queue ref, so without this its new run waits behind the
+# dead run of the removed entry.
 concurrency:
   group: voice-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -67,11 +62,57 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # Depth 2: a pull request's checkout is its merge commit, and the two
+      # parents are what the next step compares.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      # The gate for every step below. Steps are skipped, never the job, so the
+      # check is a plain success on every event and never depends on how a
+      # ruleset or the merge queue reads a job that reports `skipped`.
+      # The pull request's change is the merge commit against its first parent
+      # (the base branch it was merged onto), the same files a `paths:` filter
+      # reads. Anything unexpected (no merge commit, a failed diff) builds the
+      # engine: this fails closed.
+      - name: Does this change touch the engine?
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          heavy=true
+          if [ "$EVENT_NAME" = pull_request ]; then
+            if git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+              changed="$(git diff --name-only 'HEAD^1' HEAD)"
+              heavy=false
+              while IFS= read -r path; do
+                case "$path" in
+                  crates/district-call/* | crates/district-core/* | \
+                  crates/district-model/* | crates/district-auth/* | \
+                  contracts/* | Cargo.toml | Cargo.lock | coverage-floors.toml | \
+                  scripts/check-coverage.py | scripts/fetch-libwebrtc.sh | \
+                  .github/actions/install-clang-21/* | \
+                  .github/actions/install-cargo-llvm-cov/* | \
+                  .github/workflows/voice.yml)
+                    echo "The engine is built: $path changed."
+                    heavy=true
+                    break
+                    ;;
+                esac
+              done <<< "$changed"
+            else
+              echo "::warning::The checkout is not a merge commit, so the engine is built."
+            fi
+          fi
+          if [ "$heavy" = false ]; then
+            echo "Nothing the engine is made of changed, so the engine is not built."
+          fi
+          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
 
       - name: Install the stable toolchain
+        if: steps.scope.outputs.heavy == 'true'
         run: |
           rustup toolchain install stable --profile minimal -c clippy -c llvm-tools-preview
           rustc --version
@@ -80,17 +121,20 @@ jobs:
       # and the headers webrtc-sys compiles against (the action says why each),
       # with PulseAudio and its tools for the device test.
       - uses: $/.github/actions/install-clang-21
+        if: steps.scope.outputs.heavy == 'true'
         with:
           packages: pulseaudio pulseaudio-utils
 
       # The archive is checked against its pinned SHA-256 on every run, cached or
       # not, so the cache saves the download and vouches for nothing.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.scope.outputs.heavy == 'true'
         with:
           path: ${{ runner.temp }}/libwebrtc/webrtc-linux-x64-release.zip
           key: libwebrtc-${{ hashFiles('scripts/fetch-libwebrtc.sh') }}
 
       - name: Fetch and verify libwebrtc
+        if: steps.scope.outputs.heavy == 'true'
         run: |
           set -euo pipefail
           dir="$(scripts/fetch-libwebrtc.sh "$RUNNER_TEMP/libwebrtc")"
@@ -99,6 +143,7 @@ jobs:
       # The media server the tests start their own copies of. The upstream
       # release, checked against a pinned SHA-256.
       - name: Install livekit-server
+        if: steps.scope.outputs.heavy == 'true'
         env:
           LIVEKIT_SERVER_VERSION: 1.13.7
           LIVEKIT_SERVER_SHA256: 6634aeeb2fb1366b6723708ae4320b9d5408106a4c63457c5e845ae3979c90e2
@@ -114,6 +159,7 @@ jobs:
           "$RUNNER_TEMP/livekit/livekit-server" --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.scope.outputs.heavy == 'true'
         with:
           key: voice
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -121,14 +167,17 @@ jobs:
       # The same install as ci.yml's: the upstream release against a pinned
       # SHA-256, from one action.
       - uses: $/.github/actions/install-cargo-llvm-cov
+        if: steps.scope.outputs.heavy == 'true'
 
       - name: cargo clippy with the LiveKit engine
+        if: steps.scope.outputs.heavy == 'true'
         run: cargo clippy -p district-call --all-targets --locked --features livekit -- -D warnings
 
       # One test at a time: each starts its own media server and measures real
       # time audio, and four cores shared by several calls would measure the
       # runner rather than the engine.
       - name: cargo test with the LiveKit engine, measuring line coverage
+        if: steps.scope.outputs.heavy == 'true'
         run: |
           set -euo pipefail
           cargo llvm-cov show-env --sh > "$RUNNER_TEMP/llvm-cov.env"
@@ -140,4 +189,5 @@ jobs:
           cargo llvm-cov report --json --summary-only --output-path "$RUNNER_TEMP/coverage.json"
 
       - name: Line coverage meets the LiveKit engine's floor
+        if: steps.scope.outputs.heavy == 'true'
         run: python3 scripts/check-coverage.py --feature district-call/livekit "$RUNNER_TEMP/coverage.json"
