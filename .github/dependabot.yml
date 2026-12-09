@@ -71,3 +71,14 @@ updates:
         versions: [">= 0.13"]
       - dependency-name: base64
         versions: [">= 0.23"]
+      # The LiveKit SDK's 0.11 and 0.12 lines. Its 0.12 patch releases broke
+      # semver (#130), so a bump there fails to build, and 0.13 is the next move
+      # worth a pull request, together with a libwebrtc rebuild. Patches on the
+      # 0.10 line the workspace uses still come through, security fixes among
+      # them. The name is `livekit` alone, not `livekit*`: the SDK's other crates
+      # (livekit-protocol, livekit-common and the rest) are numbered far below
+      # 0.13, so a wildcard would hide every update to them, security updates
+      # included (an ignore applies to those too), long after the SDK moves.
+      # Lift this entry with the move to 0.13.
+      - dependency-name: livekit
+        versions: [">= 0.11, < 0.13"]
