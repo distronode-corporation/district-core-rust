@@ -36,6 +36,15 @@ name: Voice
 # schedule, by hand) builds and tests the engine.
 on:
   workflow_dispatch:
+    inputs:
+      # A run of District AI for Linux's libwebrtc workflow whose artifact
+      # libwebrtc-linux-x64-release holds the archive scripts/fetch-libwebrtc.sh
+      # pins, for proving a new pin before its release is published. The archive
+      # must still match the pinned SHA-256: the run only replaces the download.
+      libwebrtc_run:
+        description: District AI for Linux run id to take the pinned libwebrtc archive from, before its release is published
+        required: false
+        default: ""
   schedule:
     - cron: "23 6 * * 1"
   pull_request:
@@ -138,11 +147,34 @@ jobs:
           path: ${{ runner.temp }}/libwebrtc/webrtc-linux-x64-release.zip
           key: libwebrtc-${{ hashFiles('scripts/fetch-libwebrtc.sh') }}
 
+      # By hand with libwebrtc_run, the archive comes from that run of District AI
+      # for Linux (a public repository) instead of its release, and must match the
+      # SHA-256 the script pins: the script would replace a mismatched archive with
+      # the release's, so this step refuses one first. With a good archive in
+      # place the script downloads nothing.
       - name: Fetch and verify libwebrtc
         if: steps.scope.outputs.heavy == 'true'
+        env:
+          LIBWEBRTC_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.libwebrtc_run || '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ -n "$LIBWEBRTC_RUN" ]; then
+            if ! [[ "$LIBWEBRTC_RUN" =~ ^[0-9]+$ ]]; then
+              echo "::error::libwebrtc_run must be a run id, a number." >&2
+              exit 1
+            fi
+            rm -rf "$RUNNER_TEMP/libwebrtc-run"
+            gh run download "$LIBWEBRTC_RUN" -R distronode-corporation/district-linux \
+              -n libwebrtc-linux-x64-release -D "$RUNNER_TEMP/libwebrtc-run"
+            mkdir -p "$RUNNER_TEMP/libwebrtc"
+            mv "$RUNNER_TEMP/libwebrtc-run/webrtc-linux-x64-release.zip" "$RUNNER_TEMP/libwebrtc/"
+            pinned="$(sed -n 's/^SHA256="\([0-9a-f]\{64\}\)"$/\1/p' scripts/fetch-libwebrtc.sh)"
+            echo "The archive is from District AI for Linux run $LIBWEBRTC_RUN:"
+            echo "$pinned  $RUNNER_TEMP/libwebrtc/webrtc-linux-x64-release.zip" | sha256sum -c -
+          fi
           dir="$(scripts/fetch-libwebrtc.sh "$RUNNER_TEMP/libwebrtc")"
+          grep -E '^(WEBRTC_TAG|RELEASE|SHA256)=' scripts/fetch-libwebrtc.sh
           echo "LK_CUSTOM_WEBRTC=$dir" >> "$GITHUB_ENV"
 
       # The media server the tests start their own copies of. The upstream

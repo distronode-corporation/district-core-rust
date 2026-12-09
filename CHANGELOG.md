@@ -24,6 +24,17 @@ variant, or a field of one. Those take a new major version.
   the stack). The workspace now requires serde_json 1.0.157 or later, so an app that builds
   against these crates gets the fix too.
 
+### Changed
+
+- `livekit` 0.13.0 (was 0.10.1), with `livekit-protocol` 0.11.0, `livekit-signaling` 0.4.1
+  and the `libwebrtc` crate 0.5.0, built against the audio-only libwebrtc `a6e4448` release
+  (`libwebrtc-a6e4448-audio-1`) through `webrtc-sys-build` 0.3.22, whose `WEBRTC_TAG` is
+  `webrtc-a6e4448`. `scripts/fetch-libwebrtc.sh` and NOTICE name that release and its
+  SHA-256. Nothing an app calls changes, and the engine needed no change: the SDK's breaking
+  changes since 0.10 are in protocol types and APIs it does not use.
+- `voice.yml` takes `libwebrtc_run` by hand: a District AI for Linux run whose artifact holds
+  the pinned archive, to prove a new pin before its release is published.
+
 ### Fixed
 
 - A refresh that fails (the workspace list, or the overview, including one for another
