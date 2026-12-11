@@ -82,6 +82,10 @@ impl<S: TokenSource> DistrictApi for ApiClient<S> {
         ApiClient::own_saved_reads(self, user_id);
     }
 
+    fn showing_saved_since(&self) -> Option<i64> {
+        ApiClient::showing_saved_since(self)
+    }
+
     fn workspace_list(
         &self,
     ) -> impl Future<Output = Result<WorkspaceListResponse, ApiError>> + Send {

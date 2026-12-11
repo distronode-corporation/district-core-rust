@@ -1620,6 +1620,18 @@ fn a_nonce() -> HandOffNonce {
         .unwrap()
 }
 
+/// An API that keeps no saved reads (the trait's default) never says a saved
+/// copy is on screen, even after a read.
+#[tokio::test]
+async fn an_api_without_saved_reads_never_shows_a_saved_copy() {
+    let (runner, _log) = fakes(None, true);
+    assert_eq!(runner.showing_saved_since(), None);
+    runner
+        .run(Effect::LoadWorkspaces { ticket: a_ticket() })
+        .await;
+    assert_eq!(runner.showing_saved_since(), None);
+}
+
 /// The setup wizard's effects reach the API and come back with its answers.
 #[tokio::test]
 async fn the_setup_wizard_effects_call_the_api_and_report_back() {
@@ -4409,6 +4421,40 @@ mod saved_reads_across_accounts {
 
         w.go_offline(true);
         assert!(!w.list_answers().await, "B is shown nothing of A's");
+    }
+
+    /// Now, in Unix epoch milliseconds, as `SystemClock` stamps a saved copy.
+    fn now_ms() -> i64 {
+        let since_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        i64::try_from(since_epoch.as_millis()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_runner_says_when_a_saved_copy_is_on_screen_and_from_when() {
+        let w = world().await;
+        w.restore().await;
+        let before = now_ms();
+        assert!(w.list_answers().await);
+        let after = now_ms();
+        assert_eq!(w.runner.showing_saved_since(), None, "the service answered");
+
+        w.go_offline(true);
+        assert!(w.list_answers().await);
+        let since = w
+            .runner
+            .showing_saved_since()
+            .expect("the saved copy answered");
+        assert!(
+            (before..=after).contains(&since),
+            "saved at {since}, when the service last answered ({before}..={after})"
+        );
+
+        // Back online: the service's answer takes the banner away.
+        w.go_offline(false);
+        assert!(w.list_answers().await);
+        assert_eq!(w.runner.showing_saved_since(), None);
     }
 
     #[tokio::test]
