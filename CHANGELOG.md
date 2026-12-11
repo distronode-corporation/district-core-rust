@@ -21,8 +21,10 @@ variant, or a field of one. Those take a new major version.
 
 livekit 0.13.0 on the audio-only libwebrtc `a6e4448`, serde_json 1.0.157 for two
 advisories, and four fixes, with no change to anything an app calls or implements. An app
-that builds the call engine (`district-call`'s `livekit` feature) links the
-`libwebrtc-a6e4448-audio-1` archive from this release on.
+that builds the call engine (`district-call`'s `livekit` feature) moves to the
+`libwebrtc-a6e4448-audio-1` archive from this release on, by pointing `LK_CUSTOM_WEBRTC` at
+what `scripts/fetch-libwebrtc.sh` unpacks; without it, the LiveKit SDK's build downloads
+LiveKit's own prebuilt library, which is not that archive (CONTRIBUTING.md, "Building with calls").
 
 ### Security
 
