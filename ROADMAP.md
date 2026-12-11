@@ -16,8 +16,8 @@ discuss an item or to propose a new one.
   `district-workspace-list-degraded` (`NOT_YET_MODELLED` in
   [`crates/district-model/tests/contracts/manifest.rs`](crates/district-model/tests/contracts/manifest.rs)).
   The list may only shrink: each entry leaves it with its type.
-- **The apps on the current release.** District AI for Linux 3.4.0 is built on 12.0.0 and
-  District AI for Windows 3.5.0 on 13.0.0 (README, the status note). Each app moves to a newer
+- **The apps on the current release.** District AI for Linux 3.5.0 and District AI for
+  Windows 3.5.0 are built on 13.0.0 (README, the status note). Each app moves to a newer
   release by bumping its tag in a pull request of its own, in that app's repository.
 
 ## Open questions
