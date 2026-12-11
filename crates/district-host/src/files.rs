@@ -102,6 +102,18 @@ mod tests {
         assert_eq!(fs::read_to_string(&there).unwrap(), "old");
     }
 
+    // The error tests above and the success test below share one test binary on
+    // purpose: coverage counts a function's regions per binary, so the `?` arms
+    // and the paths past them are only all covered when one binary takes both.
+    #[test]
+    fn a_new_file_is_written_and_its_directory_flushed() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("new");
+        write_new(&path, b"contents").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"contents");
+        sync_dir(temp.path()).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_directory_that_cannot_be_opened_is_not_flushed() {

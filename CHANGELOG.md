@@ -17,6 +17,30 @@ variant, or a field of one. Those take a new major version.
 
 ## [Unreleased]
 
+A minor release: one addition an app may call, and nothing an app calls or implements
+changes.
+
+### Added
+
+- `EffectRunner::showing_saved_since()`, for the offline banner in an app that moved its
+  `ApiClient` into the runner and so cannot ask the client (#145). It answers what
+  `ApiClient::showing_saved_since` would: when the oldest saved copy that answered a read was
+  saved, in Unix epoch milliseconds, or `None` when no saved copy is in use. Like the
+  client's, it is whether the app is offline now: any answer from the service clears it,
+  even while a screen still holds data a saved copy filled. A read's answer is in it before
+  the runner returns that read's event, so the app reads it again after feeding each event
+  to the model, and the banner follows the latest answer. It comes from the new `DistrictApi::showing_saved_since`,
+  a default method that answers `None`, so an existing implementation still builds;
+  `ApiClient`'s implementation forwards its own. An accessor rather than an `Event`, because
+  a new `Event` variant is a breaking change (see above).
+
+### Changed
+
+- Dependabot no longer ignores `livekit` 0.11 and 0.12, now that the workspace is on 0.13 (#126).
+- `district-host`'s `files.rs` has every code region covered, not only every line: one test
+  binary now takes both the error arm and the success path of the file write and the
+  directory flush (#120).
+
 ## [14.0.1] - 2026-12-11
 
 livekit 0.13.0 on the audio-only libwebrtc `a6e4448`, serde_json 1.0.157 for two
