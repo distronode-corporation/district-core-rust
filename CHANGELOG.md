@@ -24,10 +24,12 @@ changes.
 
 - `EffectRunner::showing_saved_since()`, for the offline banner in an app that moved its
   `ApiClient` into the runner and so cannot ask the client (#145). It answers what
-  `ApiClient::showing_saved_since` would: when the saved copy on screen was saved, in Unix
-  epoch milliseconds, or `None` when every read on screen came from the service. A read's
-  answer sets it before the runner returns that read's event, so the app reads it after
-  feeding each event to the model. It comes from the new `DistrictApi::showing_saved_since`,
+  `ApiClient::showing_saved_since` would: when the oldest saved copy that answered a read was
+  saved, in Unix epoch milliseconds, or `None` when no saved copy is in use. Like the
+  client's, it is whether the app is offline now: any answer from the service clears it,
+  even while a screen still holds data a saved copy filled. A read's answer is in it before
+  the runner returns that read's event, so the app reads it again after feeding each event
+  to the model, and the banner follows the latest answer. It comes from the new `DistrictApi::showing_saved_since`,
   a default method that answers `None`, so an existing implementation still builds;
   `ApiClient`'s implementation forwards its own. An accessor rather than an `Event`, because
   a new `Event` variant is a breaking change (see above).

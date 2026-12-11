@@ -139,7 +139,8 @@ pub trait DistrictApi: Send + Sync {
     fn own_saved_reads(&self, _user_id: &str) {}
 
     /// When the oldest saved copy that answered a read was saved, in Unix epoch
-    /// milliseconds, or `None` when no saved copy is on screen (see
+    /// milliseconds, or `None` when no saved copy is in use, which any answer
+    /// from the service makes so (see
     /// [`district_api::ApiClient::showing_saved_since`]). The runner hands it on
     /// as [`EffectRunner::showing_saved_since`]. An API that keeps nothing never
     /// answers from a saved copy, so the default is `None`.
@@ -1138,15 +1139,22 @@ where
         }
     }
 
-    /// When the saved copy on screen was saved, in Unix epoch milliseconds, or
-    /// `None` when every read on screen came from the service: the API's
+    /// When the oldest saved copy that answered a read was saved, in Unix epoch
+    /// milliseconds, or `None` when no saved copy is in use: the API's
     /// [`DistrictApi::showing_saved_since`], for an app that handed its
     /// [`ApiClient`](district_api::ApiClient) to the runner and so cannot ask it.
     ///
-    /// A read's answer sets it before [`run`](Self::run) returns that read's
-    /// event, so the app reads it after feeding each event to the model. While it
-    /// is `Some`, the app is offline and read-only: it shows the offline banner
-    /// with this time and offers no write.
+    /// It says whether the app is offline now, not where each read on screen
+    /// came from: any answer from the service, to any read and even a refusal,
+    /// means the machine is online again and clears it, while a screen may still
+    /// hold data an earlier saved copy filled. It is the client's current state,
+    /// shared by every effect, so with effects running concurrently it can move
+    /// between a read's answer and the app handling that read's event. A read's
+    /// answer is in it before [`run`](Self::run) returns that read's event, so
+    /// the app reads it again after feeding each event to the model, and the
+    /// banner follows the latest answer. While it is `Some`, the app is offline
+    /// and read-only: it shows the offline banner with this time and offers no
+    /// write.
     pub fn showing_saved_since(&self) -> Option<i64> {
         self.api.showing_saved_since()
     }
