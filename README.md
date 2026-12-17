@@ -7,6 +7,7 @@
 # District Core for Rust
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15876/badge)](https://www.bestpractices.dev/projects/15876)
+[![OpenSSF Baseline](https://www.bestpractices.dev/projects/15876/baseline)](https://www.bestpractices.dev/projects/15876)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/distronode-corporation/district-core-rust/badge)](https://scorecard.dev/viewer/?uri=github.com/distronode-corporation/district-core-rust)
 [![Latest release](https://img.shields.io/github/v/release/distronode-corporation/district-core-rust?label=release)](https://github.com/distronode-corporation/district-core-rust/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/github/license/distronode-corporation/district-core-rust)](LICENSE)
