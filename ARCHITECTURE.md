@@ -99,7 +99,8 @@ builds the authorize URL, the app opens it, and the browser returns through
 - **In the app's cache directory, through `district-host`, if the app uses `ReadCacheDir`**:
   saved copies of recent reads, shown for at most seven days when the service cannot be
   reached. One file each, named by the SHA-256 of the request's key, at most 64 kept, and on
-  Unix readable by their owner only.
+  Unix readable by their owner only. An older copy stays on disk until the next save removes
+  it or the cache is cleared.
 - **On the service**: everything else.
 
 ## External interfaces

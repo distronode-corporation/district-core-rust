@@ -38,9 +38,11 @@ that app's SECURITY.md.
    and checked: API responses, live events, the media server's reports.
 3. **The process and the browser.** The system browser carries sign-in and hand-offs, and
    its answers come back through a URI scheme any program can register.
-4. **The process and the disk.** Only the device id, the refresh marker (a fingerprint, not
-   a token) and the settings file are written, owner-only on Unix. The refresh token
-   crosses into the app's secret store and nowhere else.
+4. **The process and the disk.** The device id, the refresh marker (a fingerprint, not a
+   token) and the settings file are written, and, if the app uses `ReadCacheDir`, saved
+   copies of recent reads (customer data) in the app's cache directory, at most 64 of them;
+   all are owner-only on Unix. The refresh token crosses into the app's secret store and
+   nowhere else.
 5. **The repository and a release.** A release tag is made and signed by
    `.github/workflows/release.yml` on main, and an app pins it with the exact version.
 6. **The process and libwebrtc.** With the `livekit` feature, a C++ media library runs in the
