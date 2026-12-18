@@ -96,7 +96,47 @@ builds the authorize URL, the app opens it, and the browser returns through
   SHA-256 fingerprint of a refresh token in flight, never the token), and the settings file
   ("ring on this computer" and the last workspace chosen). On Unix each is readable by its
   owner only.
-- **On the service**: everything else. The core holds no cache of customer data on disk.
+- **In the app's cache directory, through `district-host`, if the app uses `ReadCacheDir`**:
+  saved copies of recent reads, shown for at most seven days when the service cannot be
+  reached. One file each, named by the SHA-256 of the request's key, at most 64 kept, and on
+  Unix readable by their owner only.
+- **On the service**: everything else.
+
+## External interfaces
+
+Everything the crates exchange with anything outside the app's process, and where each is
+defined. An app adds its own (its windows, its desktop integration) on top.
+
+- **The Rust API.** The public items of the nine crates, used by an app by git tag with the
+  exact version beside it (README.md, "Using it from an app"). A breaking change to anything
+  an app calls or implements takes a new major version; CHANGELOG.md says what counts. The
+  traits an app implements (`SessionStore`, `UrlOpener`, `Notifier`, `RingSurface`,
+  `CallEngine`, `SleepSource` and the others in `district-core`'s runner) are how the core
+  reaches the operating system. There is no C ABI in this repository.
+- **The District AI HTTP API** (`district-api`): JSON over HTTPS to the service, at
+  `https://www.distronode.com` unless the app sets another base URL. Every call carries a
+  bearer token, and every workspace-scoped one an explicit workspace; redirects are never
+  followed. The endpoints are the endpoint table, held to the Android app's list
+  (CONTRIBUTING.md, "The endpoint table"), and the bodies are the `district-model` types,
+  tested against the recorded responses in `contracts/`.
+- **Sign-in** (`district-auth`): OAuth 2.0 with PKCE in the system browser. The browser
+  returns to the app on `districtai://auth`, so the app registers the `districtai` URL
+  scheme; `districtai://handoff` links from the service open a hand-off. Anything else on
+  that scheme is ignored.
+- **Live telemetry** (`district-live`): a WebSocket at the address that
+  `POST /api/district/telemetry/token` names, offering the `distronode.telemetry.v1`
+  subprotocol and the credential as a second one, so it never appears in a URL. The
+  crate's documentation has the protocol: the close codes, the server's pings and the
+  client's transcript subscriptions. Plain `ws://` is refused unless the address is this
+  machine.
+- **Calls** (`district-call`, with the `livekit` feature): LiveKit's WebRTC signalling and
+  media to the room and credential the API hands out.
+- **Crash reports** (`district-crash`): Sentry reports over HTTPS to the DSN the app passes,
+  sent only after the user agrees. What a report holds is in README.md, "The crates".
+- **Files** (`district-host`): `settings.toml` (TOML preferences) in the app's configuration
+  directory, `device-id` (one UUID) in its data directory, `refresh-pending` (a token
+  fingerprint) in its state directory, and the saved reads above in its cache directory. The
+  app chooses the directories (on Linux, the XDG ones).
 
 ## What the crates are tested against
 
