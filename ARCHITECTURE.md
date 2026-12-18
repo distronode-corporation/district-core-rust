@@ -113,13 +113,16 @@ defined. An app adds its own (its windows, its desktop integration) on top.
   traits an app implements (`SessionStore`, `UrlOpener`, `Notifier`, `RingSurface`,
   `CallEngine`, `SleepSource` and the others in `district-core`'s runner) are how the core
   reaches the operating system. There is no C ABI in this repository.
-- **The District AI HTTP API** (`district-api`): JSON over HTTPS to the service, at
-  `https://www.distronode.com` unless the app sets another base URL. Every call carries a
+- **The District AI HTTP API** (`district-api`): JSON over HTTPS to the service (and
+  `multipart/form-data` for file uploads), at `https://www.distronode.com` unless the app
+  sets another base URL. Every call carries a
   bearer token, and every workspace-scoped one an explicit workspace; redirects are never
   followed. The endpoints are the endpoint table, held to the Android app's list
   (CONTRIBUTING.md, "The endpoint table"), and the bodies are the `district-model` types,
   tested against the recorded responses in `contracts/`.
-- **Sign-in** (`district-auth`): OAuth 2.0 with PKCE in the system browser. The browser
+- **Sign-in** (`district-auth`): OAuth 2.0 with PKCE in the system browser, then HTTPS
+  `POST`s of its own, with no bearer, to `/api/auth/native/token`, `.../refresh` and
+  `.../revoke` to exchange, refresh and revoke the tokens. The browser
   returns to the app on `districtai://auth`, so the app registers the `districtai` URL
   scheme; `districtai://handoff` links from the service open a hand-off. Anything else on
   that scheme is ignored.
@@ -131,8 +134,8 @@ defined. An app adds its own (its windows, its desktop integration) on top.
   machine.
 - **Calls** (`district-call`, with the `livekit` feature): LiveKit's WebRTC signalling and
   media to the room and credential the API hands out.
-- **Crash reports** (`district-crash`): Sentry reports over HTTPS to the DSN the app passes,
-  sent only after the user agrees. What a report holds is in README.md, "The crates".
+- **Crash reports** (`district-crash`): Sentry reports to the DSN the app passes, over
+  HTTPS (plain HTTP only to a DSN on this machine), sent only after the user agrees. What a report holds is in README.md, "The crates".
 - **Files** (`district-host`): `settings.toml` (TOML preferences) in the app's configuration
   directory, `device-id` (one UUID) in its data directory, `refresh-pending` (a token
   fingerprint) in its state directory, and the saved reads above in its cache directory. The
