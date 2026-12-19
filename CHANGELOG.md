@@ -34,11 +34,16 @@ changes.
   `ApiClient`'s implementation forwards its own. An accessor rather than an `Event`, because
   a new `Event` variant is a breaking change (see above).
 
+### Security
+
+- `district-crash` no longer follows a redirect when it sends a report. Its reqwest client
+  followed up to ten, to any host and from `https` to `http`, so a report could reach an
+  address other than the DSN's. Each report now goes to the DSN's own address, through
+  Sentry's reqwest transport on a client with redirects turned off.
+
 ### Changed
 
 - Dependabot no longer ignores `livekit` 0.11 and 0.12, now that the workspace is on 0.13 (#126).
-- `district-crash` sends each report to the DSN's own address and follows no redirect: its
-  transport is Sentry's reqwest transport on a client with redirects turned off.
 - `district-host`'s `files.rs` has every code region covered, not only every line: one test
   binary now takes both the error arm and the success path of the file write and the
   directory flush (#120).
