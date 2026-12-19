@@ -100,7 +100,8 @@ builds the authorize URL, the app opens it, and the browser returns through
   saved copies of recent reads, shown for at most seven days when the service cannot be
   reached. One file each, named by the SHA-256 of the request's key, at most 64 kept, and on
   Unix readable by their owner only. An older copy stays on disk until the next save removes
-  it or the cache is cleared.
+  it or the cache is cleared. Beside them, under `OWNER_KEY`, is the account's user id that
+  says whose copies they are: not a read, not counted in the 64, and removed only by a clear.
 - **On the service**: everything else.
 
 ## External interfaces

@@ -433,8 +433,9 @@ every week, with `--check`, and fails when it is stale.
 Dependencies are locked in `Cargo.lock`, and CI builds with `--locked`. Dependabot proposes
 Cargo and GitHub Actions updates weekly, once a release is 7 days old (a security update
 skips that wait once a fixed version exists). On every pull request cargo-deny checks advisories,
-licences and sources against `deny.toml`, and GitHub's dependency review runs. Choosing,
-pinning and tracking a dependency follows the organization's
+licences and sources against `deny.toml`, and, while the repository is public (the job skips a
+private one), GitHub's dependency review runs. Choosing, pinning and tracking a dependency
+follows the organization's
 [dependency policy](https://github.com/distronode-corporation/.github/blob/main/GOVERNANCE.md#dependencies).
 
 ## Commits and pull requests
@@ -469,14 +470,14 @@ fails. A commit someone else wrote needs their sign-off, not yours. It certifies
 the change, or otherwise have the right to submit it under the project's licence. The `dco`
 check fails a pull request with a commit that lacks one; to fix your own commits, set
 `user.name` and `user.email` to yours and run
-`git commit --amend --no-edit --allow-empty -s --reset-author` for the last commit, or, when
-every commit on the branch is yours and none is a merge, fix them all, where `<base>` is the
-base commit the failed check prints: run `git fetch --unshallow` first if your clone is
-shallow, then
-`git fetch https://github.com/distronode-corporation/district-core-rust.git <base>` and
-`git rebase --reapply-cherry-picks --exec 'git commit --amend --no-edit --allow-empty -s --reset-author' <base>`
-(it keeps a commit whose patch also appears upstream, resets the author of every commit it
-replays, and drops merge commits with any change made inside one), then
+`git commit --amend --no-edit --allow-empty -s --reset-author` for the last commit, when it is
+the only one without a sign-off, or, when every commit on the branch is yours and none is a
+merge, fix them all, where `<base>` is the base commit the failed check prints: run
+`git fetch https://github.com/distronode-corporation/district-core-rust.git <base>` (with
+`--unshallow` after `fetch` if your clone is shallow), then
+`git rebase --reapply-cherry-picks --empty=keep --exec 'git commit --amend --no-edit --allow-empty -s --reset-author' <base>`
+(it keeps a commit even when its patch is already upstream, resets the author of every commit
+it replays, and drops merge commits with any change made inside one), then
 `git push --force-with-lease`. Dependabot's commits in its own
 pull requests are exempt, and so is a merge commit that only joins its parents, as GitHub's
 "Update branch" makes. The organization's

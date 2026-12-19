@@ -38,7 +38,8 @@ What the crates will not do, as the README and [ARCHITECTURE.md](ARCHITECTURE.md
   (GTK 4 on Linux, WinUI 3 on Windows) render the model; every crate builds on both.
 - **A cache of customer data on disk beyond saved reads.** The crates keep the device id, the
   refresh marker and the settings file on disk and, if the app uses `ReadCacheDir`, at most 64
-  saved reads for working offline; everything else stays on the service.
+  saved reads for working offline, plus the account's user id that says whose they are;
+  everything else stays on the service.
 - **A cookie store or following redirects.** `district-api` sends a bearer token and follows no
   redirect.
 - **Crash reports by default.** `district-crash` sends a report only once the app passes a DSN
