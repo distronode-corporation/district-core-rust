@@ -19,8 +19,10 @@ for Linux, District AI for Windows) can be reported here or in that app's
 repository; if you cannot tell which part is at fault, either is fine, and we
 move it.
 
-Expect an acknowledgement within a few working days. There is no paid bug bounty;
-what you get is credit in the changelog entry for the fix, if you want it.
+Expect an acknowledgement within 2 working days, an assessment within 7 days, and for a
+confirmed vulnerability a fix or a mitigation within 30 days of the report. There is no
+paid bug bounty; what you get is credit in the changelog entry for the fix, if you want
+it.
 
 The whole process, from report to advisory, is in the organization's
 [GOVERNANCE.md](https://github.com/distronode-corporation/.github/blob/main/GOVERNANCE.md#vulnerability-response).

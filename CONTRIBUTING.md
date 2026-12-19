@@ -428,6 +428,16 @@ scripts it refuses a checkout with changes its commit does not hold, unless
 `.github/workflows/endpoints.yml` checks it against the Android app's main branch
 every week, with `--check`, and fails when it is stale.
 
+## Dependencies
+
+Dependencies are locked in `Cargo.lock`, and CI builds with `--locked`. Dependabot proposes
+Cargo and GitHub Actions updates weekly, once a release is 7 days old (a security update
+skips that wait once a fixed version exists). On every pull request cargo-deny checks advisories,
+licences and sources against `deny.toml`, and, while the repository is public (the job skips a
+private one), GitHub's dependency review runs. Choosing, pinning and tracking a dependency
+follows the organization's
+[dependency policy](https://github.com/distronode-corporation/.github/blob/main/GOVERNANCE.md#dependencies).
+
 ## Commits and pull requests
 
 Conventional Commits are not required. What is required is that the message says
@@ -449,9 +459,36 @@ open an issue; see [SECURITY.md](SECURITY.md). Questions go to
 
 ## Licence of contributions
 
-By contributing you agree that your contribution is licensed under the Apache
-License 2.0, as section 5 of the licence provides. There is no CLA and no
-sign-off requirement.
+By contributing you agree that your contribution is licensed under the Apache License 2.0,
+as section 5 of the licence provides. There is no CLA.
+
+Every commit carries a [Developer Certificate of Origin](https://developercertificate.org/)
+sign-off: a `Signed-off-by:` line that matches the commit author's name and email exactly,
+apart from letter case. A plain `git commit -s` writes one from your git `user.name` and
+`user.email`, so it matches when those are the author's; when they differ, the `dco` check
+fails. A commit someone else wrote needs their sign-off, not yours. It certifies that you wrote
+the change, or otherwise have the right to submit it under the project's licence. The `dco`
+check fails a pull request with a commit that lacks one; to fix your own commits, set
+`user.name` and `user.email` to yours and run
+`git commit --amend --no-edit --allow-empty -s --reset-author` for the last commit, when it is
+the only one without a sign-off, or, when every commit on the branch is yours and none is a
+merge, fix them all, where `<base>` is the base commit the failed check prints: run,
+if your clone is shallow (`git rev-parse --is-shallow-repository` prints `true`),
+`git fetch --unshallow <fork-url> <branch>` with your fork's URL and the pull request's branch,
+and go on only once the check above prints `false` (unshallowing from this repository cannot
+fetch commits that exist only in your fork), then
+`git fetch https://github.com/distronode-corporation/district-core-rust.git <base>`, then
+`git rebase --reapply-cherry-picks --empty=keep --exec 'git commit --amend --no-edit --allow-empty -s --reset-author' <base>`
+(it keeps a commit even when its patch is already upstream, resets the author of every commit
+it replays, and drops merge commits with any change made inside one), then
+`git push --force-with-lease=<branch>:<head> <remote> HEAD:<branch>`, where `<remote>` is your
+fork's remote and `<head>` the head commit the failed check prints, so the push replaces only
+that commit whatever your local branch is called.
+Dependabot's commits in its own
+pull requests are exempt, and so is a merge commit that only joins its parents, as GitHub's
+"Update branch" makes. The organization's
+[CONTRIBUTING.md](https://github.com/distronode-corporation/.github/blob/main/CONTRIBUTING.md#sign-off-developer-certificate-of-origin)
+has the details.
 
 ## Strings and French
 
