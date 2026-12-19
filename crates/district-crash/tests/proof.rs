@@ -63,6 +63,23 @@ impl Server {
         Self { runtime, server }
     }
 
+    /// One that answers each report with `status`, pointing it at `location`.
+    fn redirecting(status: u16, location: &str) -> Self {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let server = runtime.block_on(async {
+            let server = MockServer::builder().start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(status).insert_header("location", location))
+                .mount(&server)
+                .await;
+            server
+        });
+        Self { runtime, server }
+    }
+
     fn dsn(&self) -> String {
         format!("http://publickey@{}/42", self.server.address())
     }
@@ -584,6 +601,35 @@ fn a_report_under_way_is_sent_before_its_reporter_closes() {
     );
     panic_on_a_thread(|| panic!("after off"));
     assert_eq!(server.settle(1).len(), 1, "and nothing after");
+}
+
+/// A report the DSN's server redirects is not sent on, whether the redirect
+/// keeps the method (307) or not (302): the other server sees nothing.
+#[test]
+fn a_redirect_is_not_followed() {
+    let _turn = serial();
+    for status in [302, 307] {
+        let elsewhere = Server::start();
+        let target = format!("http://{}/api/42/envelope/", elsewhere.server.address());
+        let server = Server::redirecting(status, &target);
+
+        district_crash::apply(&server.settings(), Consent::Granted).unwrap();
+        district_crash::capture_error(&Inner).expect("reporting is on");
+        assert!(district_crash::flush(Duration::from_secs(5)));
+
+        assert_eq!(
+            server.settle(1).len(),
+            1,
+            "one report, to the DSN ({status})"
+        );
+        let followed = elsewhere
+            .runtime
+            .block_on(elsewhere.server.received_requests())
+            .expect("the server records requests");
+        assert!(followed.is_empty(), "a {status} redirect was followed");
+
+        district_crash::apply(&server.settings(), Consent::Denied).unwrap();
+    }
 }
 
 #[test]
