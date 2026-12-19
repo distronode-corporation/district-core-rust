@@ -673,6 +673,7 @@ name = "district-crash"
 version = "14.0.1"
 dependencies = [
  "object",
+ "reqwest 0.13.5",
  "sentry",
  "serde_json",
  "thiserror 2.0.21",

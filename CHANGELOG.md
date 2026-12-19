@@ -37,6 +37,8 @@ changes.
 ### Changed
 
 - Dependabot no longer ignores `livekit` 0.11 and 0.12, now that the workspace is on 0.13 (#126).
+- `district-crash` sends each report to the DSN's own address and follows no redirect: its
+  transport is Sentry's reqwest transport on a client with redirects turned off.
 - `district-host`'s `files.rs` has every code region covered, not only every line: one test
   binary now takes both the error arm and the success path of the file write and the
   directory flush (#120).
