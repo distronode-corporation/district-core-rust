@@ -22,6 +22,9 @@ publish.workspace = true
 # The client, the protocol types and the transport; the features are chosen in
 # the workspace manifest.
 sentry = { workspace = true }
+# The client the transport sends with, built here only to stop it following
+# redirects; the same reqwest Sentry's transport uses.
+reqwest = { workspace = true }
 # The report as JSON, walked to take every home directory path out of it.
 serde_json = { workspace = true }
 thiserror = { workspace = true }

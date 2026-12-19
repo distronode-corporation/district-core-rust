@@ -33,7 +33,8 @@
 //!
 //! Transport is HTTPS with rustls and the operating system's trust store, the
 //! same as the API client's; plain `http` is refused unless the DSN names this
-//! machine.
+//! machine. A redirect is never followed: a report goes to the DSN's own
+//! address or nowhere.
 //!
 //! ```no_run
 //! use district_crash::{Consent, Settings};
@@ -66,9 +67,9 @@ use std::time::{Duration, Instant};
 use sentry::integrations::backtrace::{ProcessStacktraceIntegration, current_stacktrace};
 use sentry::integrations::contexts::ContextIntegration;
 use sentry::protocol::{Event, Exception, Level, Mechanism};
-use sentry::transports::DefaultTransportFactory;
+use sentry::transports::ReqwestHttpTransportOptions;
 use sentry::types::{Dsn, Scheme};
-use sentry::{Client, ClientOptions};
+use sentry::{Client, ClientOptions, Transport, TransportFactory, TransportOptions};
 
 /// What the app knows about where reports go and what it is. The DSN is the
 /// app's build configuration; without one nothing is ever set up.
@@ -323,9 +324,31 @@ fn options(dsn: Dsn, settings: &Settings) -> ClientOptions {
         Arc::new(images::OwnImages::new()),
     ];
     options.before_send = Some(Arc::new(scrub::scrub_event));
-    options.transport = Some(Arc::new(DefaultTransportFactory));
+    options.transport = Some(Arc::new(NoRedirects));
     options.shutdown_timeout = CLOSE_FLUSH;
     options
+}
+
+/// Sentry's own reqwest transport, on a client that never follows a redirect
+/// (reqwest's default follows up to ten, to any host and from `https` to
+/// `http`). Everything else is the default transport's: the options carry no
+/// proxy and keep the certificate check, so the client it would have built
+/// differs from this one only in the redirect policy.
+#[derive(Clone)]
+struct NoRedirects;
+
+impl TransportFactory for NoRedirects {
+    fn create_transport_with_options(&self, options: TransportOptions) -> Arc<dyn Transport> {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("the rustls backend is compiled in");
+        Arc::new(
+            ReqwestHttpTransportOptions::from(options)
+                .with_client(client)
+                .build(),
+        )
+    }
 }
 
 /// Reports a panic, then hands it to whatever handler was installed before,
