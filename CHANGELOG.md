@@ -48,6 +48,12 @@ changes.
   binary now takes both the error arm and the success path of the file write and the
   directory flush (#120).
 
+### Tests
+
+- `scripts/sync-endpoints.py` has a `--self-test` that proves its Kotlin parsing
+  helpers on in-memory snippets and reads no Android checkout, and CI runs it in
+  the `repo` job (#148).
+
 ## [14.0.1] - 2026-12-11
 
 livekit 0.13.0 on the audio-only libwebrtc `a6e4448`, serde_json 1.0.157 for two
