@@ -830,9 +830,20 @@ val SETUP_PATH = listOf("api", "setup")
         lambda: evaluator.evaluate('"api" "extra"'),
         "trailing input",
     )
+    check(
+        "tokenize reads a path expression",
+        tokenize('DistrictPaths.ITEMS + "leaf"'),
+        [
+            ("id", "DistrictPaths"),
+            ("op", "."),
+            ("id", "ITEMS"),
+            ("op", "+"),
+            ("str", '"leaf"'),
+        ],
+    )
     check_raises(
-        "an unreadable path expression is refused",
-        lambda: evaluator.evaluate('"api" - "leaf"'),
+        "tokenize refuses an unreadable expression",
+        lambda: tokenize('"api" - "leaf"'),
         "cannot read path expression",
     )
 
