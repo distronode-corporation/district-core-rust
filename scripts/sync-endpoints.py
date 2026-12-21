@@ -639,10 +639,10 @@ def self_test() -> int:
         nonlocal failures, total
         total += 1
         if got == expected:
-            print(f"pass: {name}")
+            print(f"  pass  {name}")
         else:
             failures += 1
-            print(f"FAIL: {name}: got {got!r}, expected {expected!r}")
+            print(f"  FAIL  {name}: got {got!r}, expected {expected!r}")
 
     def check_raises(name: str, run: Callable[[], object], needle: str) -> None:
         nonlocal failures, total
@@ -651,16 +651,16 @@ def self_test() -> int:
             run()
         except SyncError as e:
             if needle in str(e):
-                print(f"pass: {name}")
+                print(f"  pass  {name}")
             else:
                 failures += 1
-                print(f"FAIL: {name}: raised {e}, without {needle!r}")
+                print(f"  FAIL  {name}: raised {e}, without {needle!r}")
         except Exception as e:
             failures += 1
-            print(f"FAIL: {name}: raised {type(e).__name__}: {e}")
+            print(f"  FAIL  {name}: raised {type(e).__name__}: {e}")
         else:
             failures += 1
-            print(f"FAIL: {name}: did not raise")
+            print(f"  FAIL  {name}: did not raise")
 
     # Kotlin source handling.
     commented = '''
@@ -1092,9 +1092,9 @@ fun other() = get("/other", bearer = token)
         ["{", '  "a": 1', "}"],
     )
     if failures:
-        print(f"self-test: {failures} of {total} checks failed")
+        print(f"\nself-test FAILED: {failures} of {total} checks failed", file=sys.stderr)
         return 1
-    print(f"self-test: all {total} checks passed")
+    print(f"\nself-test passed: {total} checks")
     return 0
 
 
