@@ -1049,19 +1049,21 @@ fun other() = get("/other", bearer = token)
         "unknown path constant",
     )
     check(
-        "merge collapses duplicates and sorts by path, then method",
+        "merge collapses duplicates and sorts by (path, method)",
         merge(
             [
                 Endpoint("POST", "/api/b", "bearer", "none"),
                 Endpoint("GET", "/api/a", "bearer", "none"),
                 Endpoint("POST", "/api/b", "bearer", "none"),
                 Endpoint("GET", "/api/b", "bearer", "query"),
+                Endpoint("DELETE", "/api/c", "bearer", "none"),
             ]
         ),
         [
             Endpoint("GET", "/api/a", "bearer", "none"),
             Endpoint("GET", "/api/b", "bearer", "query"),
             Endpoint("POST", "/api/b", "bearer", "none"),
+            Endpoint("DELETE", "/api/c", "bearer", "none"),
         ],
     )
     check_raises(
