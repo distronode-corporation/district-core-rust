@@ -7,8 +7,9 @@ name: CodeQL
 # Code scanning in ADVANCED setup, replacing GitHub's default setup with the same three
 # languages and the same `security-extended` suite: `actions` (these workflow files),
 # `python` (the scripts and the l10n tools) and `rust` (the workspace). Every language
-# runs with `build-mode: none`, so nothing is built and no project code runs in this
-# workflow.
+# runs with `build-mode: none`: CodeQL reads the source without a full build of the
+# project. For Rust that is not the same as running none of its code, since rust-analyzer
+# still compiles and runs build scripts and procedural macros to resolve the source.
 #
 # Why not default setup: it does not analyse a pull request from a fork, so the `main`
 # ruleset's code scanning rule waits for CodeQL results that never come and the pull
