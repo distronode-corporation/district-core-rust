@@ -9,6 +9,7 @@
     python3 scripts/sync-endpoints.py --android <path>          # rewrite the snapshot
     python3 scripts/sync-endpoints.py --android <path> --check  # fail if it is stale
     python3 scripts/sync-endpoints.py --android <path> --allow-dirty
+    python3 scripts/sync-endpoints.py --self-test              # prove the parsing helpers
 
 The Android client is the reference implementation this client mirrors, and it is
 not in this repository. It is public, at
@@ -51,6 +52,10 @@ and on two call sites that share a method and path but disagree about `auth` or
 `workspace`. A silently skipped call site would read as an endpoint the Android
 client does not have.
 
+`--self-test` proves the parsing helpers on in-memory Kotlin snippets and
+reads no checkout, so CI runs it in the repo job; the sync itself still needs
+the Android checkout.
+
 Python 3.11 or newer, standard library only.
 """
 
@@ -61,6 +66,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -617,13 +623,502 @@ def render(snapshot: dict) -> str:
     return json.dumps(snapshot, indent=2, sort_keys=False) + "\n"
 
 
+def self_test() -> int:
+    """Prove the Kotlin parsing helpers on in-memory snippets.
+
+    No Android checkout is read: every source below is a string, so CI can
+    run this in the repo job even though the sync itself needs a checkout
+    this repository does not have. A helper that raises the wrong thing, or
+    nothing, is a failure here rather than a traceback, so one break does
+    not hide the rest.
+    """
+    failures = 0
+    total = 0
+
+    def check(name: str, got: object, expected: object) -> None:
+        nonlocal failures, total
+        total += 1
+        if got == expected:
+            print(f"  pass  {name}")
+        else:
+            failures += 1
+            print(f"  FAIL  {name}: got {got!r}, expected {expected!r}")
+
+    def check_raises(name: str, run: Callable[[], object], needle: str) -> None:
+        nonlocal failures, total
+        total += 1
+        try:
+            run()
+        except SyncError as e:
+            if needle in str(e):
+                print(f"  pass  {name}")
+            else:
+                failures += 1
+                print(f"  FAIL  {name}: raised {e}, without {needle!r}")
+        except Exception as e:
+            failures += 1
+            print(f"  FAIL  {name}: raised {type(e).__name__}: {e}")
+        else:
+            failures += 1
+            print(f"  FAIL  {name}: did not raise")
+
+    # Kotlin source handling.
+    commented = '''
+val url = "https://district.example/a" // trailing comment
+/* outer /* nested */ still a comment */ val after = 1
+val slash = '/'; val text = """/* kept */"""
+'''
+    stripped = strip_comments(commented)
+    check(
+        "strip_comments keeps strings and blanks comments",
+        (
+            "https://district.example/a" in stripped,
+            "trailing comment" in stripped,
+            "still a comment" in stripped,
+            "val after = 1" in stripped,
+            "/* kept */" in stripped,
+            len(stripped) == len(commented),
+            len(stripped.splitlines()) == len(commented.splitlines()),
+        ),
+        (True, False, False, True, True, True, True),
+    )
+    check("matching skips brackets in strings", matching('f(")", g(1)) tail', 1), 11)
+    check("matching finds a nested closer", matching("[a, [b]]", 0, "[]"), 7)
+    check("matching finds a nested brace", matching("{a {b} c}", 0, "{}"), 8)
+    check_raises(
+        "matching refuses an unbalanced bracket",
+        lambda: matching("(a", 0),
+        "unbalanced",
+    )
+    check(
+        "split_top_level splits only top-level commas",
+        split_top_level('a, f(b, c), "x,y", [1, 2], {k: v, w: z}'),
+        ["a", "f(b, c)", '"x,y"', "[1, 2]", "{k: v, w: z}"],
+    )
+    check("split_top_level of nothing is empty", split_top_level(""), [])
+    check("split_top_level drops a trailing comma", split_top_level("a, b,"), ["a", "b"])
+    check(
+        "named_arguments names positional arguments in order",
+        named_arguments(
+            '"GET", DistrictPaths.ITEMS, Ser, query = q', TRANSPORT_PARAMS["send"]
+        ),
+        {
+            "method": '"GET"',
+            "segments": "DistrictPaths.ITEMS",
+            "serializer": "Ser",
+            "query": "q",
+        },
+    )
+    check(
+        "named_arguments reads named arguments only",
+        named_arguments("segments = DistrictPaths.ITEMS, elevated = true", TRANSPORT_PARAMS["get"]),
+        {"segments": "DistrictPaths.ITEMS", "elevated": "true"},
+    )
+    check(
+        "named_arguments does not read == as a name",
+        named_arguments("a == b, c", ("first", "second")),
+        {"first": "a == b", "second": "c"},
+    )
+    check_raises(
+        "named_arguments refuses a positional argument after a named one",
+        lambda: named_arguments("segments = DistrictPaths.ITEMS, extra", TRANSPORT_PARAMS["get"]),
+        "positional argument after a named one",
+    )
+    check_raises(
+        "named_arguments refuses arguments past the known parameters",
+        lambda: named_arguments("a, b, c", ("first", "second")),
+        "past the known parameters",
+    )
+
+    # Path expressions.
+    path_sources = {
+        "Paths.kt": """
+object DistrictPaths {
+    val BASE = listOf("api", "district")
+    val ITEMS = BASE + "items"
+    fun item(id: String) = ITEMS + id
+}
+object OtherPaths {
+    val ITEMS = listOf("api", "other")
+}
+val SETUP_PATH = listOf("api", "setup")
+""",
+    }
+    evaluator = PathEvaluator(collect_symbols(path_sources))
+    check(
+        "a qualified constant resolves",
+        evaluator.evaluate("DistrictPaths.ITEMS"),
+        ["api", "district", "items"],
+    )
+    check(
+        "a constant resolves in its own scope",
+        evaluator.evaluate("ITEMS", scope="DistrictPaths"),
+        ["api", "district", "items"],
+    )
+    check(
+        "a file-level constant resolves by bare name",
+        evaluator.evaluate("SETUP_PATH"),
+        ["api", "setup"],
+    )
+    check(
+        "a path function binds its identifier",
+        evaluator.evaluate("DistrictPaths.item(itemId)"),
+        ["api", "district", "items", "{itemId}"],
+    )
+    check(
+        "constants, strings and ids concatenate",
+        evaluator.evaluate('DistrictPaths.BASE + "leaf" + itemId'),
+        ["api", "district", "leaf", "{itemId}"],
+    )
+    check(
+        "dropLast drops trailing segments",
+        evaluator.evaluate("DistrictPaths.ITEMS.dropLast(1)"),
+        ["api", "district"],
+    )
+    check(
+        "listOf and a string literal are segments",
+        evaluator.evaluate('listOf("api", "plain") + "leaf"'),
+        ["api", "plain", "leaf"],
+    )
+    check(
+        "an unknown lowercase identifier is a placeholder",
+        evaluator.evaluate("itemId"),
+        ["{itemId}"],
+    )
+    check_raises(
+        "an unknown uppercase constant is refused",
+        lambda: evaluator.evaluate("UNKNOWN_PATH"),
+        "is not a path constant",
+    )
+    check_raises(
+        "a missing qualified constant is refused",
+        lambda: evaluator.evaluate("DistrictPaths.MISSING"),
+        "is not a path constant",
+    )
+    check_raises(
+        "an ambiguous bare constant is refused",
+        lambda: evaluator.evaluate("ITEMS"),
+        "is not a path constant",
+    )
+    check_raises(
+        "an unknown path function is refused",
+        lambda: evaluator.evaluate("DistrictPaths.missing(itemId)"),
+        "is not a path function",
+    )
+    check_raises(
+        "a path function takes one identifier",
+        lambda: evaluator.evaluate('DistrictPaths.item("one")'),
+        "not one identifier",
+    )
+    check_raises(
+        "listOf takes string literals only",
+        lambda: evaluator.evaluate('listOf("api", itemId)'),
+        "string literals only",
+    )
+    check_raises(
+        "dropLast takes an integer literal",
+        lambda: evaluator.evaluate('DistrictPaths.ITEMS.dropLast("one")'),
+        "dropLast takes an integer literal",
+    )
+    check_raises(
+        "an unsupported path operation is refused",
+        lambda: evaluator.evaluate('listOf("api").unknownOp()'),
+        "unsupported path operation",
+    )
+    check_raises(
+        "trailing input is refused",
+        lambda: evaluator.evaluate('"api" "extra"'),
+        "trailing input",
+    )
+    check(
+        "tokenize reads a path expression",
+        tokenize('DistrictPaths.ITEMS + "leaf"'),
+        [
+            ("id", "DistrictPaths"),
+            ("op", "."),
+            ("id", "ITEMS"),
+            ("op", "+"),
+            ("str", '"leaf"'),
+        ],
+    )
+    check_raises(
+        "tokenize refuses an unreadable expression",
+        lambda: tokenize('"api" - "leaf"'),
+        "cannot read path expression",
+    )
+
+    # Request types and workspace naming.
+    dtos = request_types_with_workspace(
+        {
+            "Models.kt": """
+data class CreateThing(val workspaceId: String, val name: String)
+data class PlainThing(val name: String, val workspace: String)
+data class NestedThing(val label: String = ")", var workspaceId: String?)
+"""
+        }
+    )
+    check(
+        "request types report a workspaceId field",
+        dtos,
+        {"CreateThing": True, "PlainThing": False, "NestedThing": True},
+    )
+    helper_source = """fun workspaceQuery(id: String) = mapOf("workspaceId" to id)
+
+private fun hiddenQuery(id: String) = mapOf("workspaceId" to id)
+
+class Api {
+    private fun bodyFor(id: String) = mapOf("workspaceId" to id)
+
+    fun call() = client.get(segments = DistrictPaths.ITEMS)
+}
+"""
+    check(
+        "file_helpers keeps top-level and private member helpers",
+        sorted(file_helpers(helper_source)),
+        ["bodyFor", "hiddenQuery", "workspaceQuery"],
+    )
+    shared = package_helpers(
+        {
+            "Api.kt": helper_source,
+            "Shared.kt": 'internal fun sharedQuery(id: String) = mapOf("workspaceId" to id)',
+        }
+    )
+    check(
+        "package_helpers keeps only what other files can call",
+        sorted(shared),
+        ["sharedQuery", "workspaceQuery"],
+    )
+    check("names_workspace reads a helper call", names_workspace("workspaceQuery(id)", shared), True)
+    check(
+        "names_workspace reads the field itself",
+        names_workspace('mapOf("workspaceId" to id)', shared),
+        True,
+    )
+    check(
+        "names_workspace does not read a look-alike helper",
+        names_workspace("workspaceQueryExtra(id)", shared),
+        False,
+    )
+    check(
+        "body_names_workspace reads a direct field",
+        body_names_workspace('mapOf("workspaceId" to id)', "", 0, shared, dtos),
+        True,
+    )
+    check(
+        "body_names_workspace reads a named argument",
+        body_names_workspace("Thing(workspaceId = id)", "", 0, shared, dtos),
+        True,
+    )
+    check(
+        "body_names_workspace reads a serialized type with the field",
+        body_names_workspace("request.toJson(CreateThing.serializer())", "", 0, shared, dtos),
+        True,
+    )
+    check(
+        "body_names_workspace reads a serialized type without the field",
+        body_names_workspace("request.toExtraJson(PlainThing.serializer())", "", 0, shared, dtos),
+        False,
+    )
+    check_raises(
+        "body_names_workspace refuses an undeclared serialized type",
+        lambda: body_names_workspace("request.toJson(Missing.serializer())", "", 0, shared, dtos),
+        "is not declared as a data class",
+    )
+    local = """fun call() {
+    val payload = mapOf("workspaceId" to id)
+    client.send(body = payload)
+}
+"""
+    check(
+        "body_names_workspace reads a local value built above the call",
+        body_names_workspace("payload", local, local.index("client.send"), shared, dtos),
+        True,
+    )
+    plain_local = local.replace('"workspaceId"', '"name"')
+    check(
+        "body_names_workspace reads a local value without the field",
+        body_names_workspace("payload", plain_local, plain_local.index("client.send"), shared, dtos),
+        False,
+    )
+    unknown_local = "fun call() { client.send(body = payload) }"
+    check(
+        "body_names_workspace does not guess an undeclared local value",
+        body_names_workspace("payload", unknown_local, unknown_local.index("client.send"), shared, dtos),
+        False,
+    )
+
+    # Call sites.
+    network_sources = {
+        "Api.kt": """class Api {
+    fun list(id: String) = client.get(
+        segments = DistrictPaths.ITEMS, query = workspaceQuery(id)
+    )
+    fun create() = client.send(
+        method = "POST",
+        segments = DistrictPaths.ITEMS,
+        body = request.toJson(CreateThing.serializer()),
+    )
+    fun upload(id: String) = client.sendMultipart(
+        segments = DistrictPaths.ITEMS, fields = mapOf("workspaceId" to id)
+    )
+    fun open(id: String) =
+        client.redirectTarget(DistrictPaths.item(id), elevated = true)
+    fun delete() = client.send("DELETE", DistrictPaths.ITEMS)
+    fun plain() = client.get(DistrictPaths.ITEMS)
+}
+""",
+        "Helpers.kt": 'fun workspaceQuery(id: String) = mapOf("workspaceId" to id)',
+        "Paths.kt": path_sources["Paths.kt"],
+    }
+    check(
+        "network_endpoints reads every transport",
+        network_endpoints(network_sources, evaluator, dtos),
+        [
+            Endpoint("GET", "/api/district/items", "bearer", "query"),
+            Endpoint("POST", "/api/district/items", "bearer", "body"),
+            Endpoint("POST", "/api/district/items", "bearer", "form"),
+            Endpoint("GET", "/api/district/items/{id}", "elevated", "none"),
+            Endpoint("DELETE", "/api/district/items", "bearer", "none"),
+            Endpoint("GET", "/api/district/items", "bearer", "none"),
+        ],
+    )
+    check(
+        "a commented-out call site is not an endpoint",
+        network_endpoints(
+            {"Api.kt": strip_comments("// client.get(segments = DistrictPaths.ITEMS)")},
+            evaluator,
+            dtos,
+        ),
+        [],
+    )
+    check_raises(
+        "client.send needs a literal method",
+        lambda: network_endpoints(
+            {"Api.kt": "client.send(method = method, segments = DistrictPaths.ITEMS)"},
+            evaluator,
+            dtos,
+        ),
+        "without a literal method",
+    )
+    check_raises(
+        "a client call needs segments",
+        lambda: network_endpoints(
+            {"Api.kt": "client.get(query = workspaceQuery(id))"}, evaluator, dtos
+        ),
+        "without segments",
+    )
+    check_raises(
+        "a path must start at /api",
+        lambda: network_endpoints(
+            {"Api.kt": 'client.get(segments = listOf("other", "items"))'}, evaluator, dtos
+        ),
+        "does not start at /api",
+    )
+    two_places = {
+        "Api.kt": (
+            "client.get(segments = DistrictPaths.ITEMS, "
+            "query = workspaceQuery(id), "
+            'body = mapOf("workspaceId" to id))'
+        ),
+        "Helpers.kt": 'fun workspaceQuery(id: String) = mapOf("workspaceId" to id)',
+    }
+    check_raises(
+        "a workspace is named in one place only",
+        lambda: network_endpoints(two_places, evaluator, dtos),
+        "names its workspace in",
+    )
+    auth_source = """const val LOGIN_PATH = "/api/auth/login"
+
+fun login() = post(LOGIN_PATH, body = request)
+fun refresh() = post("/api/auth/refresh", bearer = token)
+fun me() = get("/api/auth/me", bearer = token)
+fun other() = get("/other", bearer = token)
+"""
+    check(
+        "auth_endpoints reads constants, literals and bearer",
+        auth_endpoints(auth_source),
+        [
+            Endpoint("POST", "/api/auth/login", "none", "none"),
+            Endpoint("POST", "/api/auth/refresh", "bearer", "none"),
+            Endpoint("GET", "/api/auth/me", "bearer", "none"),
+        ],
+    )
+    check_raises(
+        "auth_endpoints refuses an unknown path constant",
+        lambda: auth_endpoints("fun login() = post(MISSING_PATH, body = request)"),
+        "unknown path constant",
+    )
+    check(
+        "merge collapses duplicates and sorts by (path, method)",
+        merge(
+            [
+                Endpoint("POST", "/api/b", "bearer", "none"),
+                Endpoint("GET", "/api/a", "bearer", "none"),
+                Endpoint("POST", "/api/b", "bearer", "none"),
+                Endpoint("GET", "/api/b", "bearer", "query"),
+                Endpoint("DELETE", "/api/c", "bearer", "none"),
+            ]
+        ),
+        [
+            Endpoint("GET", "/api/a", "bearer", "none"),
+            Endpoint("GET", "/api/b", "bearer", "query"),
+            Endpoint("POST", "/api/b", "bearer", "none"),
+            Endpoint("DELETE", "/api/c", "bearer", "none"),
+        ],
+    )
+    check_raises(
+        "merge refuses one endpoint called with two auths",
+        lambda: merge(
+            [
+                Endpoint("GET", "/api/a", "bearer", "none"),
+                Endpoint("GET", "/api/a", "elevated", "none"),
+            ]
+        ),
+        "is called two ways",
+    )
+    check_raises(
+        "merge refuses one endpoint naming its workspace two ways",
+        lambda: merge(
+            [
+                Endpoint("GET", "/api/a", "bearer", "query"),
+                Endpoint("GET", "/api/a", "bearer", "body"),
+            ]
+        ),
+        "is called two ways",
+    )
+    check(
+        "render writes indented JSON",
+        render({"a": 1}).splitlines(),
+        ["{", '  "a": 1', "}"],
+    )
+    if failures:
+        print(f"\nself-test FAILED: {failures} of {total} checks failed", file=sys.stderr)
+        return 1
+    print(f"\nself-test passed: {total} checks")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--android", required=True, type=Path, help="a checkout of district-android")
+    parser.add_argument("--android", type=Path, help="a checkout of district-android")
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="prove the Kotlin parsing helpers on in-memory snippets, reading no checkout",
+    )
     parser.add_argument("--check", action="store_true", help="fail if the committed snapshot differs")
     parser.add_argument("--allow-dirty", action="store_true",
                         help="read sources with uncommitted changes, recording uncommitted_changes = true")
     args = parser.parse_args(argv[1:])
+    if args.self_test:
+        if args.android is not None or args.check or args.allow_dirty:
+            parser.error(
+                "--self-test reads no checkout, so it cannot be combined "
+                "with --android, --check or --allow-dirty"
+            )
+        return self_test()
+    if args.android is None:
+        parser.error("--android is required unless --self-test is given")
 
     try:
         snapshot = build(args.android.resolve(), args.allow_dirty)

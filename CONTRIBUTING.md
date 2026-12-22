@@ -72,7 +72,8 @@ scripts/                  check-version.py, check-public-hygiene.py,
                           voice.yml and by hand for a build with calls;
                           sync-contracts.py, sync-endpoints.py and
                           sync-palette.py (which share _common.py), run by hand,
-                          and sync-endpoints.py weekly by endpoints.yml.
+                          and sync-endpoints.py weekly by endpoints.yml; its
+                          --self-test is run by CI.
 coverage-floors.toml      Each crate's line coverage floor (see Coverage below).
 ```
 
@@ -268,6 +269,7 @@ python3 scripts/check-version.py
 python3 scripts/check-public-hygiene.py --self-test
 python3 scripts/check-public-hygiene.py
 python3 scripts/check-coverage.py --self-test
+python3 scripts/sync-endpoints.py --self-test
 ```
 
 The call engine is built and tested by its own workflow,
@@ -427,6 +429,9 @@ scripts it refuses a checkout with changes its commit does not hold, unless
 `--allow-dirty`. The snapshot is committed and CI never regenerates it, but
 `.github/workflows/endpoints.yml` checks it against the Android app's main branch
 every week, with `--check`, and fails when it is stale.
+`python3 scripts/sync-endpoints.py --self-test` proves the script's parsing
+helpers on in-memory Kotlin snippets; it reads no checkout, so CI runs it in
+the `repo` job.
 
 ## Dependencies
 

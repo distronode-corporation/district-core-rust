@@ -362,6 +362,11 @@ jobs:
       # report. Its self-test needs no report, so it runs here, in seconds.
       - name: The coverage check still catches what it claims to
         run: python3 scripts/check-coverage.py --self-test
+      # The endpoint sync itself needs an Android checkout this repository does
+      # not have, and runs by hand and weekly. Its self-test reads no checkout,
+      # so it runs here.
+      - name: The endpoint sync helpers still parse what they claim to
+        run: python3 scripts/sync-endpoints.py --self-test
 
   # RustSec advisories, the licence allow-list, banned crates and allowed sources,
   # all read from deny.toml, for both the Linux and the Windows target. RustSec

@@ -52,6 +52,12 @@ changes.
   Default setup does not analyse a pull request from a fork, so the code scanning rule on
   `main` held every such pull request; the workflow analyses them like any other.
 
+### Tests
+
+- `scripts/sync-endpoints.py` has a `--self-test` that proves its Kotlin parsing
+  helpers on in-memory snippets and reads no Android checkout, and CI runs it in
+  the `repo` job (#148).
+
 ## [14.0.1] - 2026-12-11
 
 livekit 0.13.0 on the audio-only libwebrtc `a6e4448`, serde_json 1.0.157 for two
