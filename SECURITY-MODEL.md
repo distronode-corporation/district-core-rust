@@ -96,4 +96,5 @@ Mapped to the CWE Top 25 and the OWASP Top 10 where they apply to a client libra
 
 Dependencies are checked by `cargo deny` (advisories, licences, bans and sources) on every
 pull request and push to main (`ci.yml`), and for advisories again every week
-(`audit.yml`). CodeQL analyses the Rust code.
+(`audit.yml`). CodeQL analyses the Rust and Python code and the workflows on every pull
+request and push to main (`codeql.yml`).

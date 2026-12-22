@@ -47,6 +47,10 @@ changes.
 - `district-host`'s `files.rs` has every code region covered, not only every line: one test
   binary now takes both the error arm and the success path of the file write and the
   directory flush (#120).
+- Code scanning moves from GitHub's default setup to `.github/workflows/codeql.yml`, with
+  the same languages (actions, Python and Rust) and the same `security-extended` queries.
+  Default setup does not analyse a pull request from a fork, so the code scanning rule on
+  `main` held every such pull request; the workflow analyses them like any other.
 
 ## [14.0.1] - 2026-12-11
 
