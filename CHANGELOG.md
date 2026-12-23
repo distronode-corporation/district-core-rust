@@ -71,6 +71,9 @@ changes.
 - `scripts/sync-endpoints.py` has a `--self-test` that proves its Kotlin parsing
   helpers on in-memory snippets and reads no Android checkout, and CI runs it in
   the `repo` job (#148).
+- The `district-crash` test of a report under way when reporting is turned off sends one
+  report first, so the report it measures does not also load the debug symbols, which on
+  Windows may take longer than the close waits (#157).
 
 ## [14.0.1] - 2026-12-11
 
