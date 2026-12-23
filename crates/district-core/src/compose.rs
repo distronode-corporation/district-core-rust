@@ -325,7 +325,7 @@ impl SignedIn {
         if !self.capabilities().can_change {
             return stay();
         }
-        if event == ComposeEvent::Open {
+        if event == ComposeEvent::Open && !self.inbox.compose.as_ref().is_some_and(|c| c.sending) {
             self.inbox.compose = Some(ComposeScreen::new());
             return Next::Stay(vec![Effect::LoadContacts {
                 ticket: tickets.issue(Slot::ComposeContacts),
@@ -412,8 +412,8 @@ impl SignedIn {
                 }
                 Next::Stay(effects)
             }
-            // Cancel is refused while sending, and leaving the workspace drops
-            // the send's slot, so the form is still open.
+            // Cancel and Open are refused while sending, and leaving the
+            // workspace drops the send's slot, so the form is still the one sent.
             Err(error) => {
                 let compose = self.inbox.compose.as_mut().expect("a send keeps its form");
                 compose.sending = false;

@@ -57,6 +57,9 @@ changes.
 - Contacts: a next page asked for while the list is read again is dropped when the new list
   lands. It was added after the first page of the new list, leaving out the contacts between
   them (#160).
+- New message: opening the form again while its message is on its way does nothing. It put an
+  empty form in place of the one being sent, and cancelling that one made a refused send
+  panic (#161).
 
 ### Tests
 
