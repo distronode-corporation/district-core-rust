@@ -17,7 +17,7 @@ variant, or a field of one. Those take a new major version.
 
 ## [Unreleased]
 
-A minor release: one addition an app may call, and nothing an app calls or implements
+A minor release: two additions an app may read, and nothing an app calls or implements
 changes.
 
 ### Added
@@ -33,6 +33,11 @@ changes.
   a default method that answers `None`, so an existing implementation still builds;
   `ApiClient`'s implementation forwards its own. An accessor rather than an `Event`, because
   a new `Event` variant is a breaking change (see above).
+- `BookingsSection::action_refused`: "This booking is already over." when Cancel, Reschedule
+  or Reassign is pressed on a booking that ended after the list was drawn (#170). The press
+  was refused without a word. It goes with the next thing done on the list; an app has to
+  show it. A field, but not a breaking one: the struct has private fields, so no app can
+  build it or match all of it.
 
 ### Security
 

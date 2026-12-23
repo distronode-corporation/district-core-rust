@@ -2694,6 +2694,8 @@ fn every_scheduling_accessor_says_what_its_catalog_says() {
     assert_eq!(scheduling_strings::app_revoke_confirm(Locale::FrCa), "Elle cessera immédiatement d'accéder aux données de rendez-vous.");
     assert_eq!(scheduling_strings::app_revoke_prompt(Locale::En, "{client_name}"), "Revoke {client_name}?");
     assert_eq!(scheduling_strings::app_revoke_prompt(Locale::FrCa, "{client_name}"), "Révoquer {client_name}?");
+    assert_eq!(scheduling_strings::booking_already_over(Locale::En), "This booking is already over.");
+    assert_eq!(scheduling_strings::booking_already_over(Locale::FrCa), "Ce rendez-vous est déjà terminé.");
     assert_eq!(scheduling_strings::booking_answer_blank(Locale::En), "No answer");
     assert_eq!(scheduling_strings::booking_answer_blank(Locale::FrCa), "Sans réponse");
     assert_eq!(scheduling_strings::booking_manage(Locale::En), "Manage");

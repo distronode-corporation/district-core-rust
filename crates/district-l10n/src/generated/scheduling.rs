@@ -131,6 +131,15 @@ pub fn app_revoke_prompt(l: Locale, client_name: &str) -> String {
     }
 }
 
+/// `booking.already_over`
+#[must_use]
+pub fn booking_already_over(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This booking is already over.",
+        Locale::FrCa => "Ce rendez-vous est déjà terminé.",
+    }
+}
+
 /// `booking.answer_blank`
 #[must_use]
 pub fn booking_answer_blank(l: Locale) -> &'static str {
