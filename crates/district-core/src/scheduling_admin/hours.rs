@@ -9,7 +9,9 @@
 //! was read from, as deletes, then changes, then creates, one at a time,
 //! stopping at the first refusal. Whatever happened, the rules are read again
 //! after, because a save that stopped half way has changed some of them, and
-//! the next save must start from what the scheduler holds.
+//! the next save must start from what the scheduler holds. A save under way
+//! belongs to no editor: closing the editor, or leaving the screen, lets it
+//! finish, and an editor opened meanwhile waits for it.
 //!
 //! Only the rules for every event type are the member's hours; one event
 //! type's own rules are left alone. A day off that is part of a run is deleted
@@ -307,7 +309,6 @@ pub struct WeekEditor {
     /// The save's state.
     pub write: WriteState,
     stored: Vec<SchedulingAvailabilityRule>,
-    queue: Vec<SchedulingAdminRequest>,
     next_key: u64,
 }
 
@@ -665,7 +666,8 @@ pub enum HoursEvent {
     DismissNotice,
     /// Read the open editor's hours again, after its read failed.
     RetryRead,
-    /// Close the editor.
+    /// Close the editor. A save on its way still finishes, and the hours are
+    /// read again when it does.
     CloseDialog,
 }
 
@@ -676,13 +678,29 @@ pub(crate) enum Pending {
     Rules,
     Overrides,
     WeekRules,
-    WeekStep,
+    /// One step of the week's save, and the steps still to send after it.
+    WeekStep(Vec<SchedulingAdminRequest>),
     EditorOverrides,
     OverrideWrite(&'static str),
 }
 
 fn send(pending: Pending, request: SchedulingAdminRequest) -> Out {
     Out::Send(AdminPending::Hours(pending), Box::new(request))
+}
+
+/// Whether an answer awaited is a step of the week's save, which is waited for
+/// whatever shows: dropped, the steps after it would never be sent.
+pub(crate) fn is_week_step(pending: &Pending) -> bool {
+    matches!(pending, Pending::WeekStep(_))
+}
+
+/// Sends the first of the week's `steps`, the rest going with it; `None` once
+/// there are none left.
+fn next_step(mut steps: Vec<SchedulingAdminRequest>) -> Option<Out> {
+    (!steps.is_empty()).then(|| {
+        let step = steps.remove(0);
+        send(Pending::WeekStep(steps), step)
+    })
 }
 
 fn section_reads() -> Vec<Out> {
@@ -699,7 +717,10 @@ fn section_reads() -> Vec<Out> {
 }
 
 pub(crate) fn enter(admin: &mut SchedulingAdmin, tickets: &mut Tickets) -> Vec<Out> {
-    admin.forget(tickets, |p| matches!(p, AdminPending::Hours(_)));
+    admin.forget(
+        tickets,
+        |p| matches!(p, AdminPending::Hours(pending) if !is_week_step(pending)),
+    );
     admin.hours = Some(HoursSection {
         timezone: "UTC".to_owned(),
         rules: SectionLoad::Loading,
@@ -715,6 +736,10 @@ pub(crate) fn event(
     event: HoursEvent,
     can_change: bool,
 ) -> Vec<Out> {
+    let saving = admin
+        .pending
+        .iter()
+        .any(|(_, p)| matches!(p, AdminPending::Hours(pending) if is_week_step(pending)));
     let Some(section) = admin.hours.as_mut() else {
         return Vec::new();
     };
@@ -723,12 +748,21 @@ pub(crate) fn event(
             *dialog = Some(HoursDialog::Week(WeekEditor {
                 load: SectionLoad::Loading,
                 days: vec![Vec::new(); 7],
-                write: WriteState::Idle,
+                write: if saving {
+                    WriteState::Working
+                } else {
+                    WriteState::Idle
+                },
                 stored: Vec::new(),
-                queue: Vec::new(),
                 next_key: 0,
             }));
-            vec![week_rules()]
+            // The rules read now would be a week half saved. The save's end
+            // reads them.
+            if saving {
+                Vec::new()
+            } else {
+                vec![week_rules()]
+            }
         }
         (HoursEvent::OpenOverrides { now }, dialog) if can_change => {
             *dialog = Some(HoursDialog::Overrides(OverridesEditor {
@@ -819,18 +853,17 @@ fn week_event(week: &mut WeekEditor, event: HoursEvent) -> Vec<Out> {
             }
         }
         HoursEvent::SaveWeek if week.can_save() => {
-            let mut queue = week.diff();
-            if queue.is_empty() {
+            let first = next_step(week.diff());
+            week.write = if first.is_some() {
+                WriteState::Working
+            } else {
                 // Nothing changed: no request, which would still spend a write.
-                week.write = WriteState::Done(ss::hours_nothing_to_save(l()).to_owned());
-                return Vec::new();
-            }
-            week.write = WriteState::Working;
-            let first = queue.remove(0);
-            week.queue = queue;
-            return vec![send(Pending::WeekStep, first)];
+                WriteState::Done(ss::hours_nothing_to_save(l()).to_owned())
+            };
+            return first.into_iter().collect();
         }
-        HoursEvent::DismissNotice => week.write = WriteState::Idle,
+        // A save under way is not an outcome: put away, a second could start.
+        HoursEvent::DismissNotice if !week.write.busy() => week.write = WriteState::Idle,
         HoursEvent::RetryRead if week.load.failure().is_some() => {
             week.load = SectionLoad::Loading;
             return vec![week_rules()];
@@ -910,15 +943,52 @@ fn overrides_event(editor: &mut OverridesEditor, event: HoursEvent) -> Vec<Out> 
 
 pub(crate) fn answered(
     admin: &mut SchedulingAdmin,
-    _tickets: &mut Tickets,
+    tickets: &mut Tickets,
     pending: Pending,
     answer: Answer,
 ) -> Vec<Out> {
-    admin
-        .hours
-        .as_mut()
-        .map(|section| hours_answer(section, pending, answer))
-        .unwrap_or_default()
+    match pending {
+        Pending::WeekStep(rest) => week_step_answered(admin, tickets, rest, answer),
+        pending => admin
+            .hours
+            .as_mut()
+            .map(|section| hours_answer(section, pending, answer))
+            .unwrap_or_default(),
+    }
+}
+
+/// One step of the week's save landed: the next, or the end. A refusal ends it
+/// too. Either way the section, and the week's editor if one is open, are read
+/// again.
+fn week_step_answered(
+    admin: &mut SchedulingAdmin,
+    tickets: &mut Tickets,
+    rest: Vec<SchedulingAdminRequest>,
+    answer: Answer,
+) -> Vec<Out> {
+    if answer.is_ok()
+        && let Some(next) = next_step(rest)
+    {
+        return vec![next];
+    }
+    // Rules asked for before the save ended may be a week half saved.
+    admin.forget(tickets, |p| {
+        matches!(p, AdminPending::Hours(Pending::Rules | Pending::WeekRules))
+    });
+    let Some(section) = admin.hours.as_mut() else {
+        return Vec::new();
+    };
+    let mut outs = Vec::new();
+    if let Some(HoursDialog::Week(week)) = &mut section.dialog {
+        week.write = match answer {
+            Ok(_) => WriteState::Done(ss::hours_saved(l()).to_owned()),
+            Err(failure) => WriteState::Failed(failure),
+        };
+        week.load = SectionLoad::Loading;
+        outs.push(week_rules());
+    }
+    outs.extend(section_reads());
+    outs
 }
 
 fn hours_answer(section: &mut HoursSection, pending: Pending, answer: Answer) -> Vec<Out> {
@@ -936,23 +1006,6 @@ fn hours_answer(section: &mut HoursSection, pending: Pending, answer: Answer) ->
                 Ok(rules) => week.fill(rules),
                 Err(failure) => week.load = SectionLoad::Failed(failure),
             }
-        }
-        // One step of the save landed: the next, or the end. A refusal ends it
-        // too. Either way the week and the section are read again.
-        (Pending::WeekStep, Some(HoursDialog::Week(week))) => {
-            if let (Ok(_), false) = (&answer, week.queue.is_empty()) {
-                let next = week.queue.remove(0);
-                return vec![send(Pending::WeekStep, next)];
-            }
-            week.queue.clear();
-            week.write = match answer {
-                Ok(_) => WriteState::Done(ss::hours_saved(l()).to_owned()),
-                Err(failure) => WriteState::Failed(failure),
-            };
-            week.load = SectionLoad::Loading;
-            let mut outs = vec![week_rules()];
-            outs.extend(section_reads());
-            return outs;
         }
         (Pending::EditorOverrides, Some(HoursDialog::Overrides(editor))) => {
             match answer.and_then(|data| data!(Overrides)(data).ok_or_else(FailureText::unexpected))

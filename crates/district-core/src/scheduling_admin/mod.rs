@@ -560,7 +560,8 @@ impl SignedIn {
     }
 
     /// Closes every section `next` does not show (a section stays while a
-    /// detail under it shows), and forgets their answers.
+    /// detail under it shows), and forgets their answers, but for a save of the
+    /// week's hours under way, which has more to send.
     pub(crate) fn close_scheduling_admin(&mut self, next: &Route, tickets: &mut Tickets) {
         let shown = match next {
             Route::SchedulingAdmin(section) => Some(section),
@@ -587,7 +588,10 @@ impl SignedIn {
             Pending::Booking(_) => keep_booking,
             Pending::EventTypes(_) => shows_event_types,
             Pending::EventType(_) => keep_event_type,
-            Pending::Hours(_) => shows(SchedulingSection::Hours),
+            // A week half saved is worse than either week: its save finishes.
+            Pending::Hours(pending) => {
+                hours::is_week_step(pending) || shows(SchedulingSection::Hours)
+            }
             Pending::Calendar(_) => shows(SchedulingSection::Calendar),
             Pending::Team(_) => shows(SchedulingSection::Team),
             Pending::Settings(_) => shows(SchedulingSection::Settings),

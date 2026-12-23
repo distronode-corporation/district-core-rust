@@ -60,6 +60,11 @@ changes.
 - New message: opening the form again while its message is on its way does nothing. It put an
   empty form in place of the one being sent, and cancelling that one made a refused send
   panic (#161).
+- Booking pages, Working hours: a save of the week finishes after its editor is closed, or
+  its screen is left. It stopped at the step under way, so a week could be left half
+  changed with the old hours still showing. An editor opened again during the save waits
+  for it, and no longer says that the hours were saved after the first step (#162).
+  Switching workspace or signing out still ends a save where it is.
 
 ### Tests
 
