@@ -65,6 +65,8 @@ changes.
   changed with the old hours still showing. An editor opened again during the save waits
   for it, and no longer says that the hours were saved after the first step (#162).
   Switching workspace or signing out still ends a save where it is.
+- Booking pages, Working hours: an older read of the date overrides no longer replaces the
+  newer list the overrides' editor has read.
 
 ### Tests
 

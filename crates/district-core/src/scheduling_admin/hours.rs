@@ -949,11 +949,27 @@ pub(crate) fn answered(
 ) -> Vec<Out> {
     match pending {
         Pending::WeekStep(rest) => week_step_answered(admin, tickets, rest, answer),
-        pending => admin
-            .hours
-            .as_mut()
-            .map(|section| hours_answer(section, pending, answer))
-            .unwrap_or_default(),
+        pending => {
+            // The section takes the overrides' editor's list too. One the
+            // section still waits for may be older, and must not replace it.
+            let editing = admin
+                .hours
+                .as_ref()
+                .is_some_and(|section| matches!(section.dialog, Some(HoursDialog::Overrides(_))));
+            if editing
+                && matches!(pending, Pending::EditorOverrides)
+                && matches!(answer, Ok(SchedulingAdminData::Overrides(_)))
+            {
+                admin.forget(tickets, |p| {
+                    matches!(p, AdminPending::Hours(Pending::Overrides))
+                });
+            }
+            admin
+                .hours
+                .as_mut()
+                .map(|section| hours_answer(section, pending, answer))
+                .unwrap_or_default()
+        }
     }
 }
 

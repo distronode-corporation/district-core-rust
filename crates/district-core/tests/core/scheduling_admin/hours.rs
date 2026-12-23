@@ -1216,6 +1216,38 @@ fn a_save_finishes_after_its_screen_is_left_or_read_again() {
     assert_eq!(section(&model).rules, SectionLoad::Ready(rules()));
 }
 
+/// The save's end asks for the overrides again, and that answer can come after
+/// a newer list the overrides' editor has read.
+#[test]
+fn an_older_read_does_not_replace_the_overrides_the_editor_has_read() {
+    let mut model = week_open();
+    let ticket = half_saved(&mut model);
+    hours(&mut model, HoursEvent::CloseDialog);
+    let (_, effects) = finish_save(&mut model, ticket);
+    let overrides_of = |effects: &[Effect]| {
+        sent(effects)
+            .into_iter()
+            .find(|(_, request)| matches!(request, SchedulingAdminRequest::Overrides))
+            .expect("the overrides are read")
+            .0
+    };
+    let older = overrides_of(&effects);
+    let opened = hours(&mut model, HoursEvent::OpenOverrides { now: now() });
+    let mut newer = overrides();
+    newer.push(day_off("new", "2026-10-02", None, "day_off"));
+    answer(
+        &mut model,
+        overrides_of(&opened),
+        done(SchedulingAdminData::Overrides(newer.clone())),
+    );
+    answer(
+        &mut model,
+        older,
+        done(SchedulingAdminData::Overrides(overrides())),
+    );
+    assert_eq!(section(&model).overrides, SectionLoad::Ready(newer));
+}
+
 /// Another workspace must never be sent the rest of this one's week.
 #[test]
 fn a_save_stops_with_its_workspace() {
