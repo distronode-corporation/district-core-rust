@@ -52,6 +52,12 @@ changes.
   Default setup does not analyse a pull request from a fork, so the code scanning rule on
   `main` held every such pull request; the workflow analyses them like any other.
 
+### Fixed
+
+- Contacts: a next page asked for while the list is read again is dropped when the new list
+  lands. It was added after the first page of the new list, leaving out the contacts between
+  them (#160).
+
 ### Tests
 
 - `scripts/sync-endpoints.py` has a `--self-test` that proves its Kotlin parsing
