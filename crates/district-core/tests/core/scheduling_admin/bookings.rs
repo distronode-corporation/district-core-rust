@@ -768,6 +768,15 @@ fn a_booking_without_its_event_type_is_not_offered_a_move() {
     assert!(!section(&model).rows(true, now())[0].can_reschedule);
     assert!(open_reschedule(&mut model, "b1").is_empty());
     assert!(section(&model).dialog.is_none());
+
+    // Nor is anything said once it is over: its row never had the action.
+    let late = BookingsEvent::OpenReschedule {
+        booking_id: "b1".into(),
+        now: now() + Duration::from_secs(7200),
+    };
+    assert!(bookings(&mut model, late).is_empty());
+    assert!(section(&model).dialog.is_none());
+    assert_eq!(section(&model).action_refused, None);
 }
 
 fn reassign(model: &Model) -> &ReassignDialog {

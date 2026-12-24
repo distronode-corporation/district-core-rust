@@ -706,11 +706,17 @@ pub(crate) fn event(
             Vec::new()
         }
         BookingsEvent::OpenReschedule { booking_id, now } => {
-            let Some(slug) = open_allowed(section, &booking_id, can_change, now)
+            // Read first: a booking without its event type offers no move, over or not, so a
+            // press on it stays silent.
+            let Some(slug) = section
+                .booking(&booking_id)
                 .and_then(|b| b.event_type_slug.clone())
             else {
                 return Vec::new();
             };
+            if open_allowed(section, &booking_id, can_change, now).is_none() {
+                return Vec::new();
+            }
             let dialog = RescheduleDialog {
                 booking_id,
                 slug,
