@@ -52,11 +52,30 @@ changes.
   Default setup does not analyse a pull request from a fork, so the code scanning rule on
   `main` held every such pull request; the workflow analyses them like any other.
 
+### Fixed
+
+- Contacts: a next page asked for while the list is read again is dropped when the new list
+  lands. It was added after the first page of the new list, leaving out the contacts between
+  them (#160).
+- New message: opening the form again while its message is on its way does nothing. It put an
+  empty form in place of the one being sent, and cancelling that one made a refused send
+  panic (#161).
+- Booking pages, Working hours: a save of the week finishes after its editor is closed, or
+  its screen is left. It stopped at the step under way, so a week could be left half
+  changed with the old hours still showing. An editor opened again during the save waits
+  for it, and no longer says that the hours were saved after the first step (#162).
+  Switching workspace or signing out still ends a save where it is.
+- Booking pages, Working hours: an older read of the date overrides no longer replaces the
+  newer list the overrides' editor has read.
+
 ### Tests
 
 - `scripts/sync-endpoints.py` has a `--self-test` that proves its Kotlin parsing
   helpers on in-memory snippets and reads no Android checkout, and CI runs it in
   the `repo` job (#148).
+- The `district-crash` test of a report under way when reporting is turned off sends one
+  report first, so the report it measures does not also load the debug symbols, which on
+  Windows may take longer than the close waits (#157).
 
 ## [14.0.1] - 2026-12-11
 

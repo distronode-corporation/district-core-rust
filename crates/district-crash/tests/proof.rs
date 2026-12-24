@@ -559,11 +559,19 @@ fn a_reapply_never_leaves_reporting_off() {
 /// the text let go, so the report is handed over after the swap on every run,
 /// with no sleep deciding it. It has arrived by the time `apply` returns, and
 /// nothing is sent after.
+///
+/// One report goes first. A process's first stack trace loads the debug symbols
+/// that name its frames, which on Windows may take longer than a close waits
+/// for a report (#157); the report this test is about must not be the one that
+/// pays for it.
 #[test]
 fn a_report_under_way_is_sent_before_its_reporter_closes() {
     let _turn = serial();
     let server = Server::start();
     district_crash::apply(&server.settings(), Consent::Granted).unwrap();
+    district_crash::capture_error(&Inner).expect("reporting is on");
+    assert!(district_crash::flush(Duration::from_secs(5)));
+    assert_eq!(server.settle(1).len(), 1, "the first report");
 
     let (asked, was_asked) = mpsc::channel();
     let (release, held) = mpsc::channel::<()>();
@@ -592,15 +600,15 @@ fn a_report_under_way_is_sent_before_its_reporter_closes() {
     );
 
     let bodies = server.bodies();
-    assert_eq!(bodies.len(), 1, "sent before apply returned");
-    let event = event(&bodies[0]);
+    assert_eq!(bodies.len(), 2, "sent before apply returned");
+    let event = event(&bodies[1]);
     assert_clean(&event);
     assert_eq!(
         event["exception"]["values"][0]["value"],
         "held at /home/<user>/x"
     );
     panic_on_a_thread(|| panic!("after off"));
-    assert_eq!(server.settle(1).len(), 1, "and nothing after");
+    assert_eq!(server.settle(2).len(), 2, "and nothing after");
 }
 
 /// A report the DSN's server redirects is not sent on, whether the redirect

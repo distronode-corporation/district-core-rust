@@ -12,14 +12,14 @@ use district_core::scheduling_admin::{
     HoursDialog, HoursEvent, HoursSection, OverrideForm, OverridesEditor, SectionLoad, WeekEditor,
     WriteState, weekday_name,
 };
-use district_core::{Effect, Model, SchedulingAdminEvent, SchedulingSection};
+use district_core::{Effect, Event, Model, Route, SchedulingAdminEvent, SchedulingSection, Ticket};
 use district_model::{
     SchedulingAdminData, SchedulingAdminRequest, SchedulingAvailabilityOverride,
     SchedulingAvailabilityRule, SchedulingItems, SchedulingOk, SchedulingOverrideDraft,
 };
 
 use super::{act, admin, answer, data, done, now, open, refused, sent, ticket_for};
-use crate::support::server_error;
+use crate::support::{CLIENT, server_error};
 
 fn section(model: &Model) -> &HoursSection {
     admin(model).hours.as_ref().expect("the hours are open")
@@ -514,6 +514,11 @@ fn a_save_that_stops_half_way_reads_everything_again() {
     assert!(
         hours(&mut model, HoursEvent::SaveWeek).is_empty(),
         "one at a time"
+    );
+    hours(&mut model, HoursEvent::DismissNotice);
+    assert!(
+        hours(&mut model, HoursEvent::SaveWeek).is_empty(),
+        "nor once a notice is put away"
     );
     let effects = answer(&mut model, sent(&effects)[0].0, refused("rejected"));
     assert_eq!(
@@ -1069,4 +1074,190 @@ fn an_editor_whose_read_failed_is_read_again_on_request() {
     // No editor open: nothing to read.
     hours(&mut model, HoursEvent::CloseDialog);
     assert!(hours(&mut model, HoursEvent::RetryRead).is_empty());
+}
+
+/// The week's editor open, Friday's hours moved to Saturday, and the save's
+/// first step (a delete) sent: its ticket.
+fn half_saved(model: &mut Model) -> Ticket {
+    let afternoon = key(model, 1, 1);
+    hours(
+        model,
+        HoursEvent::RemoveRange {
+            day: 1,
+            key: afternoon,
+        },
+    );
+    hours(model, HoursEvent::AddRange { day: 6 });
+    let effects = hours(model, HoursEvent::SaveWeek);
+    sent(&effects)[0].0
+}
+
+/// Answers the save's steps from `ticket` on, and returns the requests sent
+/// after it: the steps, then what the end reads.
+fn finish_save(
+    model: &mut Model,
+    mut ticket: Ticket,
+) -> (Vec<SchedulingAdminRequest>, Vec<Effect>) {
+    let mut steps = Vec::new();
+    loop {
+        let effects = answer(
+            model,
+            ticket,
+            done(SchedulingAdminData::Done(SchedulingOk { ok: true })),
+        );
+        let requests = sent(&effects);
+        match requests.as_slice() {
+            [(next, request)] => {
+                steps.push(request.clone());
+                ticket = *next;
+            }
+            _ => return (steps, effects),
+        }
+    }
+}
+
+/// What the save of [`half_saved`] still has to send after its first step.
+fn steps_left() -> [SchedulingAdminRequest; 2] {
+    [
+        SchedulingAdminRequest::DeleteRule { id: "bad".into() },
+        SchedulingAdminRequest::CreateRule {
+            event_type_id: None,
+            day_of_week: 0,
+            start_time: "09:00".into(),
+            end_time: "17:00".into(),
+        },
+    ]
+}
+
+#[test]
+fn a_save_finishes_after_its_editor_closes() {
+    let mut model = week_open();
+    let ticket = half_saved(&mut model);
+    hours(&mut model, HoursEvent::CloseDialog);
+    let (steps, effects) = finish_save(&mut model, ticket);
+    assert_eq!(steps, steps_left());
+    assert!(section(&model).dialog.is_none());
+    assert_eq!(sent(&effects).len(), 3, "the section is read again");
+
+    // A refusal half way is read again too.
+    let mut model = week_open();
+    let ticket = half_saved(&mut model);
+    hours(&mut model, HoursEvent::CloseDialog);
+    let effects = answer(&mut model, ticket, refused("rejected"));
+    assert_eq!(
+        sent(&effects).len(),
+        3,
+        "the section, and not the next step"
+    );
+}
+
+#[test]
+fn an_editor_opened_during_a_save_waits_for_it() {
+    let mut model = week_open();
+    let ticket = half_saved(&mut model);
+    hours(&mut model, HoursEvent::CloseDialog);
+    assert!(
+        hours(&mut model, HoursEvent::OpenWeek).is_empty(),
+        "a week half saved is not read"
+    );
+    assert_eq!(week(&model).load, SectionLoad::Loading);
+    assert!(week(&model).write.busy() && !week(&model).can_save());
+    let (steps, effects) = finish_save(&mut model, ticket);
+    assert_eq!(steps, steps_left());
+    assert_eq!(week(&model).write.notice(), Some("Working hours saved"));
+    assert_eq!(sent(&effects).len(), 4, "the week and the section");
+    answer(
+        &mut model,
+        sent(&effects)[0].0,
+        done(SchedulingAdminData::Rules(rules())),
+    );
+    assert!(week(&model).can_save());
+}
+
+#[test]
+fn a_save_finishes_after_its_screen_is_left_or_read_again() {
+    // Left for another screen: the steps go out, and there is nothing to read.
+    let mut model = week_open();
+    let ticket = half_saved(&mut model);
+    model.update(Event::Navigate(Route::Inbox));
+    assert!(admin(&model).hours.is_none());
+    let (steps, effects) = finish_save(&mut model, ticket);
+    assert_eq!(steps, steps_left());
+    assert!(effects.is_empty(), "{effects:?}");
+
+    // Left and opened again: rules asked for before the save ended are not
+    // shown, and those asked for at its end are.
+    let mut model = week_open();
+    let ticket = half_saved(&mut model);
+    model.update(Event::Navigate(Route::Inbox));
+    let entered = model.update(Event::Navigate(Route::SchedulingAdmin(
+        SchedulingSection::Hours,
+    )));
+    let (steps, effects) = finish_save(&mut model, ticket);
+    assert_eq!(steps, steps_left());
+    let rules_of = |effects: &[Effect]| {
+        sent(effects)
+            .into_iter()
+            .find(|(_, request)| matches!(request, SchedulingAdminRequest::Rules { .. }))
+            .expect("the rules are read")
+            .0
+    };
+    answer(
+        &mut model,
+        rules_of(&entered),
+        done(SchedulingAdminData::Rules(rules())),
+    );
+    assert_eq!(section(&model).rules, SectionLoad::Loading);
+    answer(
+        &mut model,
+        rules_of(&effects),
+        done(SchedulingAdminData::Rules(rules())),
+    );
+    assert_eq!(section(&model).rules, SectionLoad::Ready(rules()));
+}
+
+/// The save's end asks for the overrides again, and that answer can come after
+/// a newer list the overrides' editor has read.
+#[test]
+fn an_older_read_does_not_replace_the_overrides_the_editor_has_read() {
+    let mut model = week_open();
+    let ticket = half_saved(&mut model);
+    hours(&mut model, HoursEvent::CloseDialog);
+    let (_, effects) = finish_save(&mut model, ticket);
+    let overrides_of = |effects: &[Effect]| {
+        sent(effects)
+            .into_iter()
+            .find(|(_, request)| matches!(request, SchedulingAdminRequest::Overrides))
+            .expect("the overrides are read")
+            .0
+    };
+    let older = overrides_of(&effects);
+    let opened = hours(&mut model, HoursEvent::OpenOverrides { now: now() });
+    let mut newer = overrides();
+    newer.push(day_off("new", "2026-10-02", None, "day_off"));
+    answer(
+        &mut model,
+        overrides_of(&opened),
+        done(SchedulingAdminData::Overrides(newer.clone())),
+    );
+    answer(
+        &mut model,
+        older,
+        done(SchedulingAdminData::Overrides(overrides())),
+    );
+    assert_eq!(section(&model).overrides, SectionLoad::Ready(newer));
+}
+
+/// Another workspace must never be sent the rest of this one's week.
+#[test]
+fn a_save_stops_with_its_workspace() {
+    let mut model = week_open();
+    let ticket = half_saved(&mut model);
+    model.update(Event::SelectWorkspace(CLIENT.to_owned()));
+    let effects = answer(
+        &mut model,
+        ticket,
+        done(SchedulingAdminData::Done(SchedulingOk { ok: true })),
+    );
+    assert!(sent(&effects).is_empty());
 }

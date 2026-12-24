@@ -606,7 +606,12 @@ impl SignedIn {
         }
         if tickets.accept(Slot::Contacts, ticket) {
             match (result, &mut self.contacts.list) {
-                (Ok(page), list) => *list = ContactList::Ready(ContactRows::first(page)),
+                (Ok(page), list) => {
+                    *list = ContactList::Ready(ContactRows::first(page));
+                    // A page asked for since the read began follows the list
+                    // this one replaces, not this one's first page.
+                    tickets.cancel(Slot::ContactsMore);
+                }
                 (Err(error), ContactList::Ready(rows)) => rows.paging.refresh_failed(&error),
                 (Err(error), list) => {
                     *list = ContactList::Failed(FailureText::from_api_error(&error));

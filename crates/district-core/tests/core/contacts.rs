@@ -1456,3 +1456,41 @@ fn a_failed_refresh_leaves_the_next_page_to_ask_for() {
         [Effect::LoadContacts { offset: 25, .. }]
     ));
 }
+
+/// The list can be asked for more while it is read again. The answer starts the
+/// list again, so that page belongs to the list it replaced and is dropped.
+#[test]
+fn a_page_asked_for_during_a_refresh_is_dropped_with_the_list_it_was_for() {
+    let mut model = on_contacts("agency");
+    let effects = model.update(Event::Refresh);
+    model.update(Event::ContactsLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(page(many("c", 25), 80, 25)),
+    });
+    let more = contacts_event(&mut model, ContactsEvent::LoadMore);
+    model.update(Event::ContactsLoaded {
+        ticket: last_ticket(&more),
+        result: Ok(page(many("d", 25), 80, 25)),
+    });
+    let refresh = model.update(Event::Refresh);
+    let more = contacts_event(&mut model, ContactsEvent::LoadMore);
+    assert!(matches!(
+        more.as_slice(),
+        [Effect::LoadContacts { offset: 50, .. }]
+    ));
+    model.update(Event::ContactsLoaded {
+        ticket: last_ticket(&refresh),
+        result: Ok(page(many("c", 25), 80, 25)),
+    });
+    assert!(!rows(&model).paging.loading_more);
+    model.update(Event::ContactsLoaded {
+        ticket: last_ticket(&more),
+        result: Ok(page(many("e", 25), 80, 25)),
+    });
+    assert_eq!(rows(&model).contacts.len(), 25, "no hole before the page");
+    let again = contacts_event(&mut model, ContactsEvent::LoadMore);
+    assert!(matches!(
+        again.as_slice(),
+        [Effect::LoadContacts { offset: 25, .. }]
+    ));
+}

@@ -284,6 +284,27 @@ fn a_text_goes_once_and_a_refusal_keeps_what_was_typed() {
     assert_eq!(compose(&model).failure, None);
 }
 
+/// Opening the form again while a message is on its way would put an empty form
+/// in its place, which the answer would then close, or call refused.
+#[test]
+fn the_form_cannot_be_opened_again_while_its_message_is_on_its_way() {
+    let mut model = composing(Ok(contacts()));
+    event(&mut model, ComposeEvent::ChooseContact(ADA_ID.to_owned()));
+    event(&mut model, ComposeEvent::EditBody("On my way".to_owned()));
+    let (ticket, _) = sent(&event(&mut model, ComposeEvent::Send));
+    assert!(event(&mut model, ComposeEvent::Open).is_empty());
+    event(&mut model, ComposeEvent::Cancel);
+    assert!(compose(&model).sending);
+    model.update(Event::MessageSent {
+        ticket,
+        result: Err(refusal("The sender is not verified.")),
+    });
+    assert_eq!(compose(&model).body, "On my way");
+    // With nothing on its way it starts a new form, as before.
+    assert_eq!(event(&mut model, ComposeEvent::Open).len(), 1);
+    assert_eq!(compose(&model).body, "");
+}
+
 /// Sends a text to Ada from the inbox and returns the model and what the send
 /// asked for once it went out with `answer`.
 fn sent_to_ada(answer: SendMessageResponse) -> (Model, Vec<Effect>) {
