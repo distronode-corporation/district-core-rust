@@ -127,6 +127,15 @@ tier = "T3"
 args = { client_name = "str" }
 state = "reviewed"
 
+[booking.already_over]
+en = "This booking is already over."
+fr = "Ce rendez-vous est déjà terminé."
+ctx = "error"
+screen = "scheduling booking writes"
+tier = "T3"
+state = "reviewed"
+note = "Cancel, move or change host was pressed on a booking that ended after the list was drawn. Nothing was sent."
+
 [booking.answer_blank]
 en = "No answer"
 fr = "Sans réponse"

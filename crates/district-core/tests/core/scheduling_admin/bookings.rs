@@ -360,6 +360,84 @@ fn open_cancel(model: &mut Model, id: &str) -> Vec<Effect> {
 }
 
 #[test]
+fn an_action_pressed_after_the_booking_ended_says_so_and_is_no_longer_offered() {
+    let id = || "bk-contract-1".to_owned();
+    let later = now() + Duration::from_secs(7200);
+    let mut model = listed();
+    for event in [
+        BookingsEvent::OpenCancel {
+            booking_id: id(),
+            now: later,
+        },
+        BookingsEvent::OpenReschedule {
+            booking_id: id(),
+            now: later,
+        },
+        BookingsEvent::OpenReassign {
+            booking_id: id(),
+            now: later,
+        },
+    ] {
+        assert!(bookings(&mut model, event).is_empty());
+        assert_eq!(
+            section(&model).action_refused,
+            Some("This booking is already over.")
+        );
+        assert!(section(&model).dialog.is_none());
+        let rows = section(&model).rows(true, later);
+        let row = rows.iter().find(|r| r.id == id()).expect("the row");
+        assert!(!row.can_cancel && !row.can_reschedule && !row.can_reassign);
+
+        // The next thing done on the list takes the line away.
+        bookings(&mut model, BookingsEvent::CloseDialog);
+        assert_eq!(section(&model).action_refused, None);
+    }
+
+    let press_late = |model: &mut Model| {
+        bookings(
+            model,
+            BookingsEvent::OpenCancel {
+                booking_id: id(),
+                now: later,
+            },
+        );
+        assert!(section(model).action_refused.is_some());
+    };
+    // Nor is it there on coming back from a booking.
+    press_late(&mut model);
+    model.update(Event::Navigate(Route::SchedulingAdmin(
+        SchedulingSection::Booking { id: id() },
+    )));
+    model.update(Event::Back);
+    assert_eq!(section(&model).action_refused, None);
+
+    // Or over a list read again because an earlier cancel landed.
+    let mut cancelled = listed();
+    open_cancel(&mut cancelled, "bk-contract-1");
+    let effects = bookings(&mut cancelled, BookingsEvent::Confirm);
+    let write = sent(&effects)[0].0;
+    bookings(&mut cancelled, BookingsEvent::CloseDialog);
+    press_late(&mut cancelled);
+    let booking = section(&cancelled).list.value().unwrap()[0].clone();
+    answer(
+        &mut cancelled,
+        write,
+        done(SchedulingAdminData::Booking(Box::new(booking))),
+    );
+    assert_eq!(section(&cancelled).list, SectionLoad::Loading);
+    assert_eq!(section(&cancelled).action_refused, None);
+
+    // Refused for another reason, and never offered: nothing is said.
+    open_cancel(&mut model, "bk-contract-2");
+    assert_eq!(section(&model).action_refused, None, "already cancelled");
+    open_cancel(&mut model, "nobody");
+    assert_eq!(section(&model).action_refused, None, "not listed");
+    open_cancel(&mut model, "bk-contract-1");
+    assert_eq!(section(&model).action_refused, None, "still on");
+    assert!(section(&model).dialog.is_some());
+}
+
+#[test]
 fn cancelling_needs_a_member_who_may_change_things_and_a_booking_still_on() {
     let mut model = listed();
     open_cancel(&mut model, "bk-contract-2");
@@ -383,6 +461,14 @@ fn cancelling_needs_a_member_who_may_change_things_and_a_booking_still_on() {
     );
     open_cancel(&mut viewer, "bk-contract-1");
     assert!(section(&viewer).dialog.is_none());
+    bookings(
+        &mut viewer,
+        BookingsEvent::OpenCancel {
+            booking_id: "bk-contract-1".into(),
+            now: now() + Duration::from_secs(7200),
+        },
+    );
+    assert_eq!(section(&viewer).action_refused, None);
 }
 
 #[test]
@@ -682,6 +768,15 @@ fn a_booking_without_its_event_type_is_not_offered_a_move() {
     assert!(!section(&model).rows(true, now())[0].can_reschedule);
     assert!(open_reschedule(&mut model, "b1").is_empty());
     assert!(section(&model).dialog.is_none());
+
+    // Nor is anything said once it is over: its row never had the action.
+    let late = BookingsEvent::OpenReschedule {
+        booking_id: "b1".into(),
+        now: now() + Duration::from_secs(7200),
+    };
+    assert!(bookings(&mut model, late).is_empty());
+    assert!(section(&model).dialog.is_none());
+    assert_eq!(section(&model).action_refused, None);
 }
 
 fn reassign(model: &Model) -> &ReassignDialog {

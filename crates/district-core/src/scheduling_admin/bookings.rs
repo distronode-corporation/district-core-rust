@@ -178,6 +178,10 @@ pub struct BookingsSection {
     pub scheduler_is_admin: bool,
     /// The dialog open over the list.
     pub dialog: Option<BookingDialog>,
+    /// Why the action just pressed opened no dialog: the booking ended after
+    /// its row was drawn. Shown over the list until the member does something
+    /// else there, opens a booking, or the list is read again; [`rows`](Self::rows) no longer offers that booking's actions.
+    pub action_refused: Option<&'static str>,
     event_types: Vec<SchedulingEventType>,
     seen: BTreeSet<String>,
     awaiting_status: bool,
@@ -638,6 +642,7 @@ fn first_page(section: &mut BookingsSection) -> Vec<Out> {
     if section.awaiting_status || section.awaiting_me || section.awaiting_event_types {
         return Vec::new();
     }
+    section.action_refused = None;
     section.list = SectionLoad::Loading;
     section.paging = Paging::default();
     section.seen.clear();
@@ -677,6 +682,7 @@ pub(crate) fn event(
     let Some(section) = admin.bookings.as_mut() else {
         return Vec::new();
     };
+    section.action_refused = None;
     match event {
         BookingsEvent::SelectView(view) if view != section.view => {
             section.view = view;
@@ -700,11 +706,17 @@ pub(crate) fn event(
             Vec::new()
         }
         BookingsEvent::OpenReschedule { booking_id, now } => {
-            let Some(slug) = open_allowed(section, &booking_id, can_change, now)
+            // Read first: a booking without its event type offers no move, over or not, so a
+            // press on it stays silent.
+            let Some(slug) = section
+                .booking(&booking_id)
                 .and_then(|b| b.event_type_slug.clone())
             else {
                 return Vec::new();
             };
+            if open_allowed(section, &booking_id, can_change, now).is_none() {
+                return Vec::new();
+            }
             let dialog = RescheduleDialog {
                 booking_id,
                 slug,
@@ -720,9 +732,8 @@ pub(crate) fn event(
             vec![send(Pending::Slots, request)]
         }
         BookingsEvent::OpenReassign { booking_id, now } => {
-            let Some(booking) = open_allowed(section, &booking_id, can_change, now)
-                .filter(|_| section.scheduler_is_admin)
-            else {
+            let may_reassign = can_change && section.scheduler_is_admin;
+            let Some(booking) = open_allowed(section, &booking_id, may_reassign, now) else {
                 return Vec::new();
             };
             section.dialog = Some(BookingDialog::Reassign(ReassignDialog {
@@ -813,16 +824,23 @@ fn users() -> Out {
 }
 
 /// The booking `id`, if the member may act on it: they may change things, it
-/// is listed, and it is confirmed and not over.
+/// is listed, and it is confirmed and not over. One that is over was offered
+/// when its row was drawn, so the section says why nothing opens. The other
+/// refusals are of actions no row offers, and stay silent.
 fn open_allowed<'a>(
-    section: &'a BookingsSection,
+    section: &'a mut BookingsSection,
     id: &str,
     can_change: bool,
     now: SystemTime,
 ) -> Option<&'a SchedulingBooking> {
-    section
+    let booking = section
         .booking(id)
-        .filter(|booking| can_change && is_actionable(booking, now))
+        .filter(|booking| can_change && booking.status == "confirmed")?;
+    if !is_actionable(booking, now) {
+        section.action_refused = Some(ss::booking_already_over(l()));
+        return None;
+    }
+    section.booking(id)
 }
 
 fn confirm(section: &mut BookingsSection) -> Vec<Out> {
@@ -1022,6 +1040,10 @@ pub(crate) fn enter_detail(
     admin.forget(tickets, |p| {
         matches!(p, AdminPending::Booking(DetailPending::Answers))
     });
+    // The list is kept under the booking, and is what Back shows.
+    if let Some(section) = &mut admin.bookings {
+        section.action_refused = None;
+    }
     let request = SchedulingAdminRequest::BookingAnswers { id: id.clone() };
     admin.booking = Some(BookingDetailSection {
         id,
