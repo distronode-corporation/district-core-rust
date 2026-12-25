@@ -348,6 +348,22 @@ fn a_call_in_progress_further_down_than_the_log_is_listed() {
     assert_eq!(ids(&model).len(), 25, "the log is as it was");
 }
 
+/// A call that rings is listed with those in progress, on the newest page and
+/// under it, until it is over.
+#[test]
+fn a_ringing_call_is_in_progress() {
+    let mut newest = ended("a", 24);
+    newest.insert(0, started("top", "ringing", 0));
+    let (mut model, effects) = on_busy_log(newest);
+    assert_eq!(in_progress(&model), ["top"]);
+    let mut under = vec![started("deep", "ringing", 1)];
+    under.push(started("missed", "no-answer", 1));
+    page(&mut model, &effects, under);
+    assert_eq!(in_progress(&model), ["top", "deep"]);
+    call_event(&mut model, TelemetryEventType::CallEnded, "top");
+    assert_eq!(in_progress(&model), ["deep"]);
+}
+
 /// A short page is the last one, and no more than ten are read. A time that
 /// cannot be read does not end the read.
 #[test]

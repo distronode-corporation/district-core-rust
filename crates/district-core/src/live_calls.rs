@@ -27,6 +27,9 @@ use crate::signed_in::SignedIn;
 /// The status of a call that is under way.
 pub(crate) const IN_PROGRESS: &str = "in-progress";
 
+/// The status of a call that is being answered.
+const RINGING: &str = "ringing";
+
 /// How many calls a page after the newest one asks for: the most the service
 /// sends.
 const PAGE_SIZE: u32 = 100;
@@ -67,7 +70,7 @@ impl LiveCalls {
             .cloned()
             .chain(known)
             .filter(|call| seen.insert(call.id.clone()))
-            .filter(|call| call.status == IN_PROGRESS && !self.ended.contains(&call.id))
+            .filter(|call| is_live(&call.status) && !self.ended.contains(&call.id))
             .collect();
     }
 
@@ -76,6 +79,12 @@ impl LiveCalls {
         self.read.clone_from(&self.newest);
         self.pages = 1;
     }
+}
+
+/// Whether a call with `status` counts as in progress. One that rings does, as
+/// in the service's own list of them.
+fn is_live(status: &str) -> bool {
+    status == IN_PROGRESS || status == RINGING
 }
 
 /// Whether nothing under `page` can be in progress: it is the last one, being
@@ -91,7 +100,8 @@ fn reaches_the_end(page: &[CallSummary], limit: u32, now: Timestamp) -> bool {
 
 impl SignedIn {
     /// The calls in progress, newest first, once the call log has been read:
-    /// also those further down than the log has been read, and none that ended.
+    /// also those that ring and those further down than the log has been read,
+    /// and none that ended.
     pub fn live_calls(&self) -> &[CallSummary] {
         &self.live_calls.calls
     }
