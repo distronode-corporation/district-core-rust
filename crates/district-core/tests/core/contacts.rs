@@ -907,6 +907,33 @@ fn a_research_run_the_service_refuses_says_why() {
     );
 }
 
+/// Clearing leaves the contact's tags and a carrier's id in the same map, so
+/// those alone are nothing to clear.
+#[test]
+fn tags_alone_are_no_research_to_clear() {
+    for (intelligence, clearable) in [
+        (json!(null), false),
+        (json!({}), false),
+        (json!({"tags": ["vip"], "sinchContactId": "01ABC"}), false),
+        (
+            json!({"tags": ["vip"], "executiveSummary": "A builder."}),
+            true,
+        ),
+    ] {
+        let mut model = opened(
+            "agency",
+            contact(SPARSE, json!({"intelligence": intelligence})),
+        );
+        assert_eq!(
+            controls(&model).can_clear_intel,
+            clearable,
+            "{intelligence}"
+        );
+        contacts_event(&mut model, ContactsEvent::AskClearIntel);
+        assert_eq!(screen(&model).confirming.is_some(), clearable);
+    }
+}
+
 /// Clearing research cannot be undone without paying again, so it asks.
 #[test]
 fn clearing_research_asks_first() {

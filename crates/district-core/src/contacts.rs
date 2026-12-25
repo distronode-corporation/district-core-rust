@@ -26,6 +26,7 @@ use district_model::{
     ContactListResponse, ContactMutationResponse, CreateContactRequest, PhoneIntel,
     UNKNOWN_CALLER_NAME, UpdateContactRequest,
 };
+use serde_json::{Map, Value};
 
 use crate::dialer::format_phone_number;
 use crate::failure::FailureText;
@@ -312,7 +313,7 @@ impl ContactDetailScreen {
             // included: clearing is how a failed run's error goes away.
             can_clear_intel: member
                 && contact.is_some_and(|contact| {
-                    contact.intelligence.is_some()
+                    contact.intelligence.as_ref().is_some_and(has_research)
                         || contact.company.is_some()
                         || contact.dgi_status.is_some()
                 }),
@@ -320,6 +321,18 @@ impl ContactDetailScreen {
             blocked: self.blocked.unwrap_or(false),
         }
     }
+}
+
+/// Keys the service keeps in the research map that are no part of the
+/// research: the contact's tags, and the id a messaging carrier knows the
+/// contact by. Clearing the research leaves them.
+const NOT_RESEARCH: [&str; 2] = ["tags", "sinchContactId"];
+
+/// Whether the map holds any research.
+fn has_research(intelligence: &Map<String, Value>) -> bool {
+    intelligence
+        .keys()
+        .any(|key| !NOT_RESEARCH.contains(&key.as_str()))
 }
 
 /// What the contact screen may offer now.

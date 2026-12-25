@@ -59,6 +59,9 @@ changes.
 
 ### Fixed
 
+- Contact: "Clear research" is offered only when there is research to clear. A contact that has
+  only tags, or an internal id the service keeps beside them, was offered it too, and it
+  changed nothing.
 - Contacts: a next page asked for while the list is read again is dropped when the new list
   lands. It was added after the first page of the new list, leaving out the contacts between
   them (#160).
