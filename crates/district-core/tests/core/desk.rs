@@ -1309,11 +1309,16 @@ fn thread_with(id: &str, body: &str) -> DeskTicketResponse {
 #[test]
 fn a_lost_reply_found_in_the_thread_is_sent() {
     let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, _) = send_reply(&mut model, "Moved to Tuesday.");
+    reply_landed(&mut model, ticket);
+    assert_eq!(ticket_screen(&model).last_notified, Some(true));
     let (ticket, first) = send_reply(&mut model, " Thanks ");
     reply_lost(&mut model, ticket, Ok(thread_with("m-new", "Thanks")));
     let screen = ticket_screen(&model);
     assert_eq!(screen.reply, "");
     assert_eq!(screen.send_failure, None);
+    // Whether the customer was emailed is not known for this one.
+    assert_eq!(screen.last_notified, None);
     assert_eq!(
         screen.detail().unwrap().messages.last().unwrap().id,
         "m-new"
