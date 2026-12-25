@@ -61,9 +61,10 @@ changes.
 
 - Desk: a reply or a ticket sent again after its answer was lost no longer lands twice. It
   goes with the key it had, so the service sees the repeat; it had a new key at every press.
-  The same words sent again after a confirmed success get a new key, and so do those sent more
-  than ten minutes after the failure: they are taken for another reply. After a failed reply the
-  ticket is read again, and a reply that is in it is taken as sent.
+  The same words sent again after a confirmed success get a new key, and so do those written
+  again more than ten minutes after they left the box: they are taken for another reply. When the
+  answer to a reply is lost the ticket is read again before anything else is sent, and a reply
+  that is in it is taken as sent.
 - Contact: removing the phone number or the email address removes it. The emptied field was left
   out of the change, which the service reads as "keep it", so the old value came back after Save.
   An edit now sends only what was changed, so it no longer writes older values over newer ones.

@@ -11,11 +11,15 @@
 //! the service drop a reply or a ticket as a repeat.
 //!
 //! The same words are not always the same reply, so a key does not wait for its
-//! retry for good: it ends [`KEPT_FOR`] after a failed attempt, and as soon as
-//! the ticket, read again, shows the reply.
+//! retry for good. It lives while its words stand in the box they were sent
+//! from, where sending them is plainly a retry, and for [`KEPT_FOR`] after they
+//! left it. It ends at once when the ticket, read again, shows the reply. Only a
+//! write that may have been posted is looked for there: one the service refused
+//! was not, and the same words in the thread are somebody else's.
 
 use std::collections::HashSet;
 
+use district_api::ApiError;
 use district_model::{DeskMessage, DeskTicketDraft};
 use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
@@ -26,7 +30,7 @@ use crate::model::Ticket;
 /// likely to be sent again.
 const KEPT: usize = 16;
 
-/// How long after a failed attempt the same content is still its retry.
+/// How long the same content is still a retry after it left its box.
 const KEPT_FOR: SignedDuration = SignedDuration::from_mins(10);
 
 /// How far this device's clock may run ahead of the service's.
@@ -51,17 +55,52 @@ pub(crate) enum DeskWrite {
 struct Unconfirmed {
     write: DeskWrite,
     key: String,
-    /// The latest attempt.
+    /// The latest attempt, and whether it is still on its way.
     attempt: Ticket,
+    sending: bool,
+    /// Whether an attempt's answer was lost, so it may have been posted.
+    maybe_posted: bool,
+    /// When these words left the box after a failure, or `None` while they
+    /// stand there.
+    left: Option<Timestamp>,
     /// When the first attempt went.
     first_sent: Timestamp,
-    /// When the latest attempt failed, or `None` while it is on its way.
-    failed: Option<Timestamp>,
     /// The messages the ticket had at the first attempt.
     seen: HashSet<String>,
 }
 
+/// Which failed replies the thread shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Posted {
+    /// The latest one, which is the one whose failure is shown.
+    pub(crate) latest: bool,
+    /// The one still in the box.
+    pub(crate) in_box: bool,
+}
+
+/// Whether a write that failed with `error` may have been posted all the same:
+/// its answer was lost. A refusal, and a request never sent, were not.
+fn may_have_landed(error: &ApiError) -> bool {
+    match error {
+        ApiError::Envelope { status, .. } => *status >= 500,
+        ApiError::Server { .. }
+        | ApiError::Redirect { .. }
+        | ApiError::Offline(_)
+        | ApiError::Decode { .. }
+        | ApiError::Unconfirmed { .. } => true,
+        _ => false,
+    }
+}
+
 impl Unconfirmed {
+    /// Whether the same content is still a retry of this write at `now`.
+    fn is_kept(&self, now: Timestamp) -> bool {
+        self.sending
+            || self
+                .left
+                .is_none_or(|at| now.duration_since(at) <= KEPT_FOR)
+    }
+
     /// Whether `message` is this reply, posted by an attempt whose answer was
     /// lost.
     fn is(&self, message: &DeskMessage) -> bool {
@@ -99,25 +138,25 @@ impl DeskRetryKeys {
             .iter()
             .position(|held| held.write == write)
             .map(|at| self.0.remove(at))
-            .filter(|held| {
-                held.failed
-                    .is_none_or(|at| now.duration_since(at) <= KEPT_FOR)
-            });
+            .filter(|held| held.is_kept(now));
         if self.0.len() == KEPT {
             self.0.remove(0);
         }
         let sent = match held {
             Some(held) => Unconfirmed {
                 attempt,
-                failed: None,
+                sending: true,
+                left: None,
                 ..held
             },
             None => Unconfirmed {
                 write,
                 key: Uuid::new_v4().to_string(),
                 attempt,
+                sending: true,
+                maybe_posted: false,
+                left: None,
                 first_sent: now,
-                failed: None,
                 seen: thread.iter().map(|message| message.id.clone()).collect(),
             },
         };
@@ -126,18 +165,38 @@ impl DeskRetryKeys {
         key
     }
 
-    /// `attempt` failed at `now`: the same content is its retry for a while.
-    pub(crate) fn failed(&mut self, attempt: Ticket, now: Timestamp) {
-        if let Some(held) = self.0.iter_mut().find(|held| held.attempt == attempt) {
-            held.failed = Some(now);
+    /// `attempt` failed with `error`. Whether this write may have been posted
+    /// all the same, by this attempt or an earlier one.
+    pub(crate) fn failed(&mut self, attempt: Ticket, error: &ApiError) -> bool {
+        let Some(held) = self.0.iter_mut().find(|held| held.attempt == attempt) else {
+            return false;
+        };
+        held.sending = false;
+        held.maybe_posted |= may_have_landed(error);
+        held.maybe_posted
+    }
+
+    /// At `now` the boxes hold `boxes`. A failed write that is in none of them
+    /// has left its box.
+    pub(crate) fn boxes_hold(&mut self, boxes: &[DeskWrite], now: Timestamp) {
+        for held in &mut self.0 {
+            if !held.sending && held.left.is_none() && !boxes.contains(&held.write) {
+                held.left = Some(now);
+            }
         }
     }
 
     /// `ticket_id`, read again, shows `thread`: a failed reply that is in it was
-    /// posted after all, and its key ends. Whether `reply` is one of them. One
-    /// still on its way is left to its own answer.
-    pub(crate) fn settle(&mut self, ticket_id: &str, thread: &[DeskMessage], reply: &str) -> bool {
-        let mut posted = false;
+    /// posted after all, and its key ends. One still on its way is left to its
+    /// own answer. `reply` is what the box holds.
+    pub(crate) fn settle(
+        &mut self,
+        ticket_id: &str,
+        thread: &[DeskMessage],
+        reply: &str,
+        now: Timestamp,
+    ) -> Posted {
+        let mut posted = Posted::default();
         self.0.retain(|held| {
             let DeskWrite::Reply {
                 ticket_id: on,
@@ -146,9 +205,13 @@ impl DeskRetryKeys {
             else {
                 return true;
             };
-            let landed =
-                on == ticket_id && held.failed.is_some() && thread.iter().any(|m| held.is(m));
-            posted |= landed && message == reply;
+            if on != ticket_id {
+                return true;
+            }
+            let landed = !held.sending && held.maybe_posted && thread.iter().any(|m| held.is(m));
+            // The writes are in the order sent, so the last one here decides.
+            posted.latest = landed;
+            posted.in_box |= landed && message == reply && held.is_kept(now);
             !landed
         });
         posted
@@ -165,6 +228,8 @@ impl DeskRetryKeys {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use district_api::ErrorDetail;
+
     use crate::model::{Slot, Tickets};
 
     fn at(seconds: i64) -> Timestamp {
@@ -187,27 +252,50 @@ mod tests {
         }
     }
 
-    /// The same words ten minutes after the last failure are another reply. One
-    /// still on its way keeps its key however long its answer takes.
+    fn lost() -> ApiError {
+        ApiError::Server {
+            status: 502,
+            detail: ErrorDetail::default(),
+        }
+    }
+
+    fn refused() -> ApiError {
+        ApiError::RateLimited {
+            retry_after: None,
+            detail: ErrorDetail::default(),
+        }
+    }
+
+    /// Words that stand in the box are a retry however long ago they failed.
+    /// Ten minutes after they left it, the same ones are another reply. A write
+    /// on its way keeps its key however long its answer takes.
     #[test]
-    fn a_key_ends_ten_minutes_after_the_latest_failure() {
+    fn a_key_ends_ten_minutes_after_its_words_left_the_box() {
         let mut tickets = Tickets::default();
         let mut keys = DeskRetryKeys::default();
         let mut send = |keys: &mut DeskRetryKeys, now| {
             let attempt = tickets.issue(Slot::DeskReply);
             (attempt, keys.key(thanks(), attempt, &[], now))
         };
-        let (attempt, first) = send(&mut keys, at(0));
-        assert_eq!(send(&mut keys, at(5_000)).1, first);
-        keys.failed(attempt, at(5_000));
-        assert_eq!(keys.0[0].failed, None, "a later attempt is on its way");
-
-        let (attempt, _) = send(&mut keys, at(5_000));
-        keys.failed(attempt, at(5_000));
-        let (attempt, again) = send(&mut keys, at(5_600));
+        let (earlier, first) = send(&mut keys, at(0));
+        keys.boxes_hold(&[], at(1));
+        let (attempt, again) = send(&mut keys, at(5_000));
         assert_eq!(again, first);
-        keys.failed(attempt, at(5_600));
-        assert_ne!(send(&mut keys, at(6_201)).1, first);
+        assert!(!keys.failed(earlier, &lost()), "a later one is on its way");
+
+        assert!(keys.failed(attempt, &lost()));
+        keys.boxes_hold(&[thanks()], at(5_000));
+        let (attempt, again) = send(&mut keys, at(50_000));
+        assert_eq!(again, first);
+        keys.failed(attempt, &lost());
+        keys.boxes_hold(&[], at(50_000));
+        // Typed again, they are still ten minutes from when they left.
+        keys.boxes_hold(&[thanks()], at(50_300));
+        let (attempt, again) = send(&mut keys, at(50_600));
+        assert_eq!(again, first);
+        keys.failed(attempt, &lost());
+        keys.boxes_hold(&[], at(50_600));
+        assert_ne!(send(&mut keys, at(51_201)).1, first);
         assert_eq!(keys.0.len(), 1);
     }
 
@@ -221,8 +309,10 @@ mod tests {
         let mut keys = DeskRetryKeys::default();
         keys.key(thanks(), attempt, std::slice::from_ref(&old), at(0));
         let posted = message("m-2", "team", "Thanks!", at(-30));
-        assert!(!keys.settle("t-1", std::slice::from_ref(&posted), "Thanks!"));
-        keys.failed(attempt, at(2));
+        let none = Posted::default();
+        let thread = std::slice::from_ref(&posted);
+        assert_eq!(keys.settle("t-1", thread, "Thanks!", at(1)), none);
+        keys.failed(attempt, &lost());
         for (ticket_id, other) in [
             ("t-1", old),
             ("t-1", message("m-3", "customer", "Thanks!", at(1))),
@@ -230,10 +320,62 @@ mod tests {
             ("t-1", message("m-3", "team", "Thanks!", at(-61))),
             ("t-2", posted.clone()),
         ] {
-            assert!(!keys.settle(ticket_id, &[other], "Thanks!"));
+            assert_eq!(keys.settle(ticket_id, &[other], "Thanks!", at(3)), none);
         }
         assert_eq!(keys.0.len(), 1);
-        assert!(keys.settle("t-1", &[posted], "Thanks!"));
+        let found = keys.settle("t-1", &[posted], "Thanks!", at(3));
+        assert!(found.latest && found.in_box);
         assert!(keys.0.is_empty());
+    }
+
+    /// A refused reply was not posted, so the same words in the thread are a
+    /// colleague's. Refused after an attempt whose answer was lost, they can be
+    /// that attempt's.
+    #[test]
+    fn a_refused_reply_is_not_looked_for() {
+        let thread = [message("m-2", "team", "Thanks!", at(1))];
+        let mut tickets = Tickets::default();
+        let mut keys = DeskRetryKeys::default();
+        let mut fail = |keys: &mut DeskRetryKeys, error| {
+            let attempt = tickets.issue(Slot::DeskReply);
+            keys.key(thanks(), attempt, &[], at(0));
+            keys.failed(attempt, &error)
+        };
+        assert!(!fail(&mut keys, refused()));
+        assert!(!keys.settle("t-1", &thread, "Thanks!", at(2)).latest);
+        assert!(fail(&mut keys, lost()));
+        assert!(fail(&mut keys, refused()));
+        assert!(keys.settle("t-1", &thread, "Thanks!", at(2)).latest);
+    }
+
+    /// Words that left the box long ago and were typed again on purpose stay in
+    /// it when the first ones turn up in the thread.
+    #[test]
+    fn a_new_reply_with_the_words_of_an_old_one_stays_in_the_box() {
+        let mut tickets = Tickets::default();
+        let attempt = tickets.issue(Slot::DeskReply);
+        let mut keys = DeskRetryKeys::default();
+        keys.key(thanks(), attempt, &[], at(0));
+        keys.failed(attempt, &lost());
+        keys.boxes_hold(&[], at(1));
+        let thread = [message("m-2", "team", "Thanks!", at(0))];
+        let found = keys.settle("t-1", &thread, "Thanks!", at(602));
+        assert!(found.latest && !found.in_box);
+    }
+
+    /// Only a failure that leaves the outcome open counts as maybe posted.
+    #[test]
+    fn a_lost_answer_is_told_from_a_refusal() {
+        let envelope = |status| ApiError::Envelope {
+            status,
+            code: "reply_failed".to_owned(),
+            detail: ErrorDetail::default(),
+        };
+        assert!(may_have_landed(&envelope(500)));
+        assert!(!may_have_landed(&envelope(400)));
+        assert!(!may_have_landed(
+            &ApiError::NotFound(ErrorDetail::default())
+        ));
+        assert!(!may_have_landed(&ApiError::InvalidRequest(String::new())));
     }
 }

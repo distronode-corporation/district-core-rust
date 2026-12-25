@@ -554,7 +554,7 @@ fn a_failed_reply_keeps_what_was_written() {
     });
     let screen = ticket_screen(&model);
     assert_eq!(screen.reply, "Thanks");
-    assert!(screen.send_failure.is_some() && !screen.sending);
+    assert!(screen.send_failure.is_some());
     event(&mut model, DeskEvent::DismissTicketFailures);
     assert_eq!(ticket_screen(&model).send_failure, None);
 }
@@ -1159,11 +1159,9 @@ fn send_reply(model: &mut Model, text: &str) -> (Ticket, String) {
     (ticket, key)
 }
 
+/// Fails the reply `ticket`, and the read of the thread that follows.
 fn reply_failed(model: &mut Model, ticket: Ticket) {
-    model.update(Event::DeskReplied {
-        ticket,
-        result: Err(server_error()),
-    });
+    reply_lost(model, ticket, Err(server_error()));
 }
 
 fn reply_landed(model: &mut Model, ticket: Ticket) {
@@ -1297,14 +1295,103 @@ fn a_lost_reply_found_in_the_thread_is_sent() {
     let screen = ticket_screen(&model);
     assert_eq!(screen.reply, "Thanks");
     assert!(screen.send_failure.is_some() && screen.refresh_failure.is_none());
-    // What was typed since is kept, whatever the thread shows.
+    // What was typed since is kept, whatever the thread shows, and the first
+    // reply is not said to have failed beside itself.
     event(&mut model, DeskEvent::EditReply("Thank you".to_owned()));
     let effects = model.update(Event::Refresh);
     model.update(Event::DeskTicketLoaded {
         ticket: last_ticket(&effects),
         result: Ok(thread_with("m-newer", "Thanks")),
     });
-    assert_eq!(ticket_screen(&model).reply, "Thank you");
+    let screen = ticket_screen(&model);
+    assert_eq!(screen.reply, "Thank you");
+    assert_eq!(screen.send_failure, None);
+}
+
+/// Until the thread is read after a lost answer nothing more is sent: the read
+/// would be older than it, and take it off the screen.
+#[test]
+fn nothing_is_sent_while_a_lost_reply_is_looked_for() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, _) = send_reply(&mut model, "Thanks");
+    let effects = model.update(Event::DeskReplied {
+        ticket,
+        result: Err(server_error()),
+    });
+    let screen = ticket_screen(&model);
+    assert!(screen.sending && screen.send_failure.is_some());
+    assert!(!controls(&model).can_reply);
+    assert!(event(&mut model, DeskEvent::SendReply).is_empty());
+    model.update(Event::DeskTicketLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(fixture("district-desk-ticket.json")),
+    });
+    assert!(!ticket_screen(&model).sending);
+    assert!(controls(&model).can_reply);
+}
+
+/// A reply the service refused was not posted, so the thread is not read for it
+/// and it can be sent again at once.
+#[test]
+fn a_refused_reply_is_not_looked_for() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, _) = send_reply(&mut model, "Thanks");
+    let effects = model.update(Event::DeskReplied {
+        ticket,
+        result: Err(refusal("Too many replies")),
+    });
+    assert!(effects.is_empty());
+    let screen = ticket_screen(&model);
+    assert!(screen.send_failure.is_some() && !screen.sending);
+    let effects = model.update(Event::Refresh);
+    model.update(Event::DeskTicketLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(thread_with("m-new", "Thanks")),
+    });
+    assert_eq!(ticket_screen(&model).reply, "Thanks");
+}
+
+/// A read that was on its way when a reply or a status change was answered may
+/// be from before it: it is asked again, and its first answer is dropped.
+#[test]
+fn a_read_from_before_a_write_does_not_undo_it() {
+    let old = || Ok(fixture::<DeskTicketResponse>("district-desk-ticket.json"));
+    let mut model = on_ticket(AGENCY, "agency");
+    let first = last_ticket(&model.update(Event::Refresh));
+    let (ticket, _) = send_reply(&mut model, "Thanks");
+    let mut answer: DeskReplyResponse = fixture("district-desk-ticket-reply.json");
+    answer.message.as_mut().unwrap().id = "desk_msg_new".to_owned();
+    let effects = model.update(Event::DeskReplied {
+        ticket,
+        result: Ok(answer),
+    });
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::LoadDeskTicket { .. }]
+    ));
+    model.update(Event::DeskTicketLoaded {
+        ticket: first,
+        result: old(),
+    });
+    let shown = ticket_screen(&model).detail().unwrap();
+    assert_eq!(shown.messages.last().unwrap().id, "desk_msg_new");
+
+    let second = last_ticket(&effects);
+    let effects = event(&mut model, DeskEvent::SetStatus(DeskTicketStatus::Resolved));
+    let effects = model.update(Event::DeskTicketStatusSet {
+        ticket: last_ticket(&effects),
+        result: Ok(fixture("district-desk-ticket-status.json")),
+    });
+    model.update(Event::DeskTicketLoaded {
+        ticket: second,
+        result: old(),
+    });
+    assert_eq!(ticket_screen(&model).detail().unwrap().status, "resolved");
+    model.update(Event::DeskTicketLoaded {
+        ticket: last_ticket(&effects),
+        result: old(),
+    });
+    assert_eq!(ticket_screen(&model).detail().unwrap().status, "open");
 }
 
 /// The key belongs to the ticket too: the same words on another ticket are
