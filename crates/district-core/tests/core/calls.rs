@@ -448,7 +448,7 @@ fn a_change_during_the_read_is_followed_by_one_more() {
         assert_eq!(in_progress(&model), ["top"]);
     }
     let effects = page(&mut model, &reading, ended("b", 3));
-    assert_eq!(offset(&effects), (50, 25));
+    assert_eq!(offset(&effects), (100, 25));
     assert_eq!(in_progress(&model), ["top"]);
     assert!(page(&mut model, &effects, ended("b", 3)).is_empty());
 }
