@@ -8,7 +8,7 @@ use district_api::{ApiError, ErrorDetail};
 use district_core::l10n::{Locale, with_locale};
 use district_core::{
     CALL_PAGE_SIZE, CallDetailScreen, CallLog, CallRows, CallView, CallsEvent, Effect, Event,
-    FailureText, Model, Route, TranscriptView, call_duration_label,
+    FailureText, Model, Route, TranscriptView, call_duration_label, call_from, caller_label,
 };
 use district_live::{LiveUpdate, WorkspaceUpdate};
 use district_model::{
@@ -448,6 +448,35 @@ fn the_pages_are_not_read_while_the_calls_do_not_show() {
     newest.insert(0, started("top", "in-progress", 0));
     assert!(page(&mut model, &effects, newest).is_empty());
     assert_eq!(in_progress(&model), ["top"]);
+}
+
+/// A caller nobody knows is not named by the service's stand-in, but a contact
+/// with that name is.
+#[test]
+fn a_caller_without_a_number_is_unknown() {
+    let named = |number: &str, from: &str| CallSummary {
+        number: number.to_owned(),
+        from: Some(from.to_owned()),
+        ..call("c")
+    };
+    for stand_in in ["Inbound SIP Caller", "Outbound Campaign Caller"] {
+        let nobody = named(stand_in, stand_in);
+        assert_eq!(caller_label(&nobody), "Unknown");
+        assert_eq!(call_from(&nobody), None);
+        with_locale(Locale::FrCa, || {
+            assert_eq!(caller_label(&nobody), "Inconnu");
+            let contact = named(stand_in, "+14165550191");
+            assert_eq!(caller_label(&contact), stand_in);
+        });
+    }
+    assert_eq!(caller_label(&named("Unknown", "")), "Unknown");
+    let number = named("+14165550191", "+14165550191");
+    assert_eq!(caller_label(&number), "+1 416 555 0191");
+    assert_eq!(call_from(&number), Some("+14165550191"));
+    assert_eq!(call_from(&named("Unknown", " ")), None);
+    assert_eq!(caller_label(&named("Ana", "+14165550191")), "Ana");
+    let lower = named("inbound sip caller", "inbound sip caller");
+    assert_eq!(caller_label(&lower), "inbound sip caller");
 }
 
 // One call.

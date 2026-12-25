@@ -42,6 +42,9 @@ changes.
   been read. An app that filtered the log's rows for them missed a live call behind a page of
   newer ones, and went on listing one that ended there. While the calls show, the pages under the
   newest one are read for it, up to the first older than a call in progress can be, ten at most.
+- `caller_label()`: who a call is with, as its title, in the app's language. A caller without a
+  number is "Unknown" rather than the service's English stand-in for one. `call_from()`: the
+  number a call came from, `None` for such a caller.
 
 ### Security
 
