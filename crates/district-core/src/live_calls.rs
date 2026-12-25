@@ -27,8 +27,9 @@ use crate::signed_in::SignedIn;
 /// The status of a call that is under way.
 pub(crate) const IN_PROGRESS: &str = "in-progress";
 
-/// How many calls a page after the newest one asks for.
-const PAGE_SIZE: u32 = 50;
+/// How many calls a page after the newest one asks for: the most the service
+/// sends.
+const PAGE_SIZE: u32 = 100;
 
 /// How many pages are read for one list at most, the log's newest included.
 const MAX_PAGES: usize = 10;
@@ -105,6 +106,7 @@ impl SignedIn {
         tickets: &mut Tickets,
     ) -> Vec<Effect> {
         let whole = reaches_the_end(page, limit, Timestamp::now());
+        let shown = self.live_calls_show();
         let live = &mut self.live_calls;
         live.newest = page.to_vec();
         if whole {
@@ -114,7 +116,7 @@ impl SignedIn {
             return Vec::new();
         }
         live.list(false);
-        if !matches!(self.route, Route::Calls | Route::CallDetail { .. }) {
+        if !shown {
             return Vec::new();
         }
         // A read under way goes on, or a busy log would never be read to its
@@ -124,6 +126,11 @@ impl SignedIn {
         };
         live.start();
         vec![self.live_calls_page(ticket)]
+    }
+
+    /// Whether a screen that lists or shows calls is open.
+    fn live_calls_show(&self) -> bool {
+        matches!(self.route, Route::Calls | Route::CallDetail { .. })
     }
 
     /// The next page under the ones read so far.
@@ -142,6 +149,7 @@ impl SignedIn {
         result: Result<Vec<CallSummary>, ApiError>,
         tickets: &mut Tickets,
     ) -> Vec<Effect> {
+        let shown = self.live_calls_show();
         let live = &mut self.live_calls;
         match result {
             Ok(page) => {
@@ -152,6 +160,12 @@ impl SignedIn {
                 let whole = reaches_the_end(&page, PAGE_SIZE, Timestamp::now());
                 live.read.extend(page);
                 live.pages += 1;
+                if !whole && !shown {
+                    // Left half read: it is read again on coming back.
+                    tickets.cancel(Slot::LiveCalls);
+                    live.list(false);
+                    return Vec::new();
+                }
                 if !whole && live.pages < MAX_PAGES {
                     let ticket = tickets.issue(Slot::LiveCalls);
                     return vec![self.live_calls_page(ticket)];
@@ -161,7 +175,7 @@ impl SignedIn {
             // The next read of the log asks again.
             Err(_) => live.list(false),
         }
-        if !tickets.take_again(Slot::LiveCalls) {
+        if !tickets.take_again(Slot::LiveCalls) || !shown {
             return Vec::new();
         }
         live.start();

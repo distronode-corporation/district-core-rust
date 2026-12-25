@@ -336,12 +336,12 @@ fn a_call_in_progress_further_down_than_the_log_is_listed() {
     newest.insert(3, started("top", "in-progress", 1));
     let (mut model, effects) = on_busy_log(newest);
     assert_eq!(in_progress(&model), ["top"], "at once");
-    assert_eq!(offset(&effects), (50, 25));
-    let mut second = ended("b", 49);
+    assert_eq!(offset(&effects), (100, 25));
+    let mut second = ended("b", 99);
     second.push(started("deep", "in-progress", 200));
     let effects = page(&mut model, &effects, second);
-    assert_eq!(offset(&effects), (50, 75));
-    let mut third = ended("c", 49);
+    assert_eq!(offset(&effects), (100, 125));
+    let mut third = ended("c", 99);
     third.push(started("old", "completed", 5 * 60));
     assert!(page(&mut model, &effects, third).is_empty());
     assert_eq!(in_progress(&model), ["top", "deep"]);
@@ -353,17 +353,17 @@ fn a_call_in_progress_further_down_than_the_log_is_listed() {
 #[test]
 fn the_read_of_the_calls_in_progress_ends() {
     let (mut model, mut effects) = on_busy_log(ended("a", 25));
-    assert!(page(&mut model, &effects, ended("b", 49)).is_empty());
+    assert!(page(&mut model, &effects, ended("b", 99)).is_empty());
 
     effects = model.update(Event::Refresh);
     effects = page(&mut model, &effects, ended("a", 25));
     for n in 0..8 {
-        let mut full = ended(&format!("p{n}-"), 50);
-        full[49].created_at = "today".to_owned();
+        let mut full = ended(&format!("p{n}-"), 100);
+        full[99].created_at = "today".to_owned();
         effects = page(&mut model, &effects, full);
-        assert_eq!(offset(&effects), (50, 75 + 50 * n));
+        assert_eq!(offset(&effects), (100, 125 + 100 * n));
     }
-    let mut last = ended("z", 49);
+    let mut last = ended("z", 99);
     last.push(started("deep", "in-progress", 100));
     assert!(page(&mut model, &effects, last).is_empty());
     assert_eq!(in_progress(&model), ["deep"]);
@@ -388,7 +388,7 @@ fn a_call_that_ends_further_down_leaves_the_list() {
     let effects = call_event(&mut model, TelemetryEventType::CallEnded, "one");
     assert_eq!(in_progress(&model), ["two"]);
     let effects = page(&mut model, &effects, ended("a", 25));
-    assert_eq!(offset(&effects), (50, 25));
+    assert_eq!(offset(&effects), (100, 25));
     // Read before the first one's end was stored: it stays off the list.
     let mut late = deep("completed");
     late[47].status = "in-progress".to_owned();
@@ -448,6 +448,34 @@ fn the_pages_are_not_read_while_the_calls_do_not_show() {
     newest.insert(0, started("top", "in-progress", 0));
     assert!(page(&mut model, &effects, newest).is_empty());
     assert_eq!(in_progress(&model), ["top"]);
+}
+
+/// Leaving the calls ends the read of the pages: the one on its way still
+/// counts, and no other is asked for. Coming back reads them all.
+#[test]
+fn the_pages_are_read_no_further_once_the_calls_are_left() {
+    let deep = || {
+        let mut rows = ended("b", 99);
+        rows.push(started("deep", "in-progress", 100));
+        rows
+    };
+    let (mut model, effects) = on_busy_log(ended("a", 25));
+    // A read is due after the one under way, too.
+    let again = call_event(&mut model, TelemetryEventType::CallStarted, "top");
+    assert!(page(&mut model, &again, ended("a", 25)).is_empty());
+    model.update(Event::Navigate(Route::Inbox));
+    assert!(page(&mut model, &effects, deep()).is_empty());
+    assert_eq!(in_progress(&model), ["deep"]);
+
+    let effects = model.update(Event::Navigate(Route::Calls));
+    let effects = page(&mut model, &effects, ended("a", 25));
+    assert_eq!(offset(&effects), (100, 25));
+    let effects = page(&mut model, &effects, deep());
+    assert_eq!(offset(&effects), (100, 125), "read on while they show");
+    model.update(Event::Navigate(Route::Inbox));
+    // The last page: with it the read is whole, wherever the user is.
+    assert!(page(&mut model, &effects, ended("c", 3)).is_empty());
+    assert_eq!(in_progress(&model), ["deep"]);
 }
 
 /// A caller nobody knows is not named by the service's stand-in, but a contact
