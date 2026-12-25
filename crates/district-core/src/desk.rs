@@ -861,7 +861,7 @@ impl SignedIn {
                     screen.reply.clear();
                     screen.last_notified = answer.notified;
                     match answer.ticket {
-                        Some(moved) => {
+                        Some(moved) if !answer.deduplicated => {
                             patch_queue(&mut self.desk.queue, &moved);
                             adopt(detail, moved);
                             if let Some(message) = answer.message
@@ -870,11 +870,12 @@ impl SignedIn {
                                 detail.messages.push(message);
                             }
                         }
-                        // A repeat the service can no longer describe: the reply
-                        // landed, and reading the ticket again is the only way to
-                        // show it as it is. Nothing is sent before that read
-                        // answers: it would be older than what was sent.
-                        None => {
+                        // A repeat: the reply landed, and its answer is the first
+                        // one's, whose status may have changed since, or none the
+                        // service can still give. Reading the ticket again is the
+                        // only way to show it as it is. Nothing is sent before that
+                        // read answers: it would be older than what was sent.
+                        _ => {
                             screen.sending = true;
                             return Next::Stay(vec![read_ticket(screen, workspace_id, tickets)]);
                         }

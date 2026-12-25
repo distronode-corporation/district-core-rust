@@ -543,6 +543,36 @@ fn a_reply_the_service_cannot_describe_reads_the_ticket_again() {
     assert_eq!(ticket_screen(&model).reply, "");
 }
 
+/// A repeat is answered with the first reply's answer. The ticket was resolved
+/// since, so that answer's status would show it as waiting again.
+#[test]
+fn a_repeated_reply_does_not_bring_back_an_old_status() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, _) = send_reply(&mut model, "Thanks");
+    let mut answer: DeskReplyResponse = fixture("district-desk-ticket-reply.json");
+    answer.deduplicated = true;
+    assert_eq!(answer.ticket.as_ref().unwrap().status, "waiting");
+    let queue = desk(&model).queue.clone();
+    let reads = model.update(Event::DeskReplied {
+        ticket,
+        result: Ok(answer),
+    });
+    let screen = ticket_screen(&model);
+    assert_eq!(screen.detail().unwrap().status, "open");
+    assert_eq!(screen.reply, "");
+    assert!(screen.sending);
+    assert_eq!(desk(&model).queue, queue);
+    let mut now: DeskTicketResponse = fixture("district-desk-ticket.json");
+    now.ticket.status = "resolved".to_owned();
+    model.update(Event::DeskTicketLoaded {
+        ticket: last_ticket(&reads),
+        result: Ok(now),
+    });
+    let screen = ticket_screen(&model);
+    assert_eq!(screen.detail().unwrap().status, "resolved");
+    assert!(!screen.sending);
+}
+
 #[test]
 fn a_failed_reply_keeps_what_was_written() {
     let mut model = on_ticket(AGENCY, "agency");

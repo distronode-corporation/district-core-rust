@@ -13,9 +13,10 @@
 //! The same words are not always the same reply, so a key does not wait for its
 //! retry for good. It lives while its words stand in the box they were sent
 //! from, where sending them is plainly a retry, and for [`KEPT_FOR`] after they
-//! left it. It ends at once when the ticket, read again, shows the reply. Only a
-//! write that may have been posted is looked for there: one the service refused
-//! was not, and the same words in the thread are somebody else's.
+//! left it; back in the box within that time, they stand there as before. It
+//! ends at once when the ticket, read again, shows the reply. Only a write that
+//! may have been posted is looked for there: one the service refused was not,
+//! and the same words in the thread are somebody else's.
 
 use std::collections::HashSet;
 
@@ -32,6 +33,10 @@ const KEPT: usize = 16;
 
 /// How long the same content is still a retry after it left its box.
 const KEPT_FOR: SignedDuration = SignedDuration::from_mins(10);
+
+/// The refusal of a repeat whose first attempt is still being saved: not known
+/// to be posted yet, and not refused either.
+const SAVE_IN_PROGRESS: &str = "desk_save_in_progress";
 
 /// How far this device's clock may run ahead of the service's.
 const CLOCK_SLACK: SignedDuration = SignedDuration::from_mins(1);
@@ -79,9 +84,11 @@ pub(crate) struct Posted {
 }
 
 /// Whether a write that failed with `error` may have been posted all the same:
-/// its answer was lost. A refusal, and a request never sent, were not.
+/// its answer was lost, or an earlier attempt is still being saved. Any other
+/// refusal, and a request never sent, were not.
 fn may_have_landed(error: &ApiError) -> bool {
     match error {
+        ApiError::Conflict(detail) => detail.code.as_deref() == Some(SAVE_IN_PROGRESS),
         ApiError::Envelope { status, .. } => *status >= 500,
         ApiError::Server { .. }
         | ApiError::Redirect { .. }
@@ -177,11 +184,17 @@ impl DeskRetryKeys {
     }
 
     /// At `now` the boxes hold `boxes`. A failed write that is in none of them
-    /// has left its box.
+    /// has left its box, and one that is in it again while it is still a retry
+    /// has not. One that comes back later stays another write.
     pub(crate) fn boxes_hold(&mut self, boxes: &[DeskWrite], now: Timestamp) {
         for held in &mut self.0 {
-            if !held.sending && held.left.is_none() && !boxes.contains(&held.write) {
-                held.left = Some(now);
+            if held.sending {
+                continue;
+            }
+            if !boxes.contains(&held.write) {
+                held.left.get_or_insert(now);
+            } else if held.is_kept(now) {
+                held.left = None;
             }
         }
     }
@@ -267,8 +280,9 @@ mod tests {
     }
 
     /// Words that stand in the box are a retry however long ago they failed.
-    /// Ten minutes after they left it, the same ones are another reply. A write
-    /// on its way keeps its key however long its answer takes.
+    /// Ten minutes after they left it, the same ones are another reply; back
+    /// sooner, they stand there again. A write on its way keeps its key however
+    /// long its answer takes.
     #[test]
     fn a_key_ends_ten_minutes_after_its_words_left_the_box() {
         let mut tickets = Tickets::default();
@@ -289,13 +303,15 @@ mod tests {
         assert_eq!(again, first);
         keys.failed(attempt, &lost());
         keys.boxes_hold(&[], at(50_000));
-        // Typed again, they are still ten minutes from when they left.
-        keys.boxes_hold(&[thanks()], at(50_300));
-        let (attempt, again) = send(&mut keys, at(50_600));
+        keys.boxes_hold(&[thanks()], at(50_600));
+        let (attempt, again) = send(&mut keys, at(60_000));
         assert_eq!(again, first);
         keys.failed(attempt, &lost());
-        keys.boxes_hold(&[], at(50_600));
-        assert_ne!(send(&mut keys, at(51_201)).1, first);
+        keys.boxes_hold(&[], at(60_000));
+        // Typing goes on: the time is from when they left.
+        keys.boxes_hold(&[], at(60_500));
+        keys.boxes_hold(&[thanks()], at(60_601));
+        assert_ne!(send(&mut keys, at(60_602)).1, first);
         assert_eq!(keys.0.len(), 1);
     }
 
@@ -373,6 +389,15 @@ mod tests {
         };
         assert!(may_have_landed(&envelope(500)));
         assert!(!may_have_landed(&envelope(400)));
+        let conflict = |code: Option<&str>| {
+            ApiError::Conflict(ErrorDetail {
+                code: code.map(str::to_owned),
+                ..ErrorDetail::default()
+            })
+        };
+        assert!(may_have_landed(&conflict(Some("desk_save_in_progress"))));
+        assert!(!may_have_landed(&conflict(Some("desk_disabled"))));
+        assert!(!may_have_landed(&conflict(None)));
         assert!(!may_have_landed(
             &ApiError::NotFound(ErrorDetail::default())
         ));
