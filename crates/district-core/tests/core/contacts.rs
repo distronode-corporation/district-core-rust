@@ -920,7 +920,7 @@ fn a_queued_run_is_not_offered_again_when_the_read_back_fails() {
             ticket: queued,
             result: Ok(ContactWritten::Enriched),
         }));
-        model.update(Event::ContactLoaded {
+        let effects = model.update(Event::ContactLoaded {
             ticket: reread,
             result: Err(server_error()),
         });
@@ -931,6 +931,19 @@ fn a_queued_run_is_not_offered_again_when_the_read_back_fails() {
         assert!(
             screen(&model).failure.is_some(),
             "the failed read is still said"
+        );
+        // It is read again on its own, and a second failed read ends that.
+        let [Effect::Wait { ticket: poll, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        let reread = last_ticket(&model.update(Event::WaitOver { ticket: *poll }));
+        assert!(
+            model
+                .update(Event::ContactLoaded {
+                    ticket: reread,
+                    result: Err(server_error()),
+                })
+                .is_empty()
         );
     }
 }

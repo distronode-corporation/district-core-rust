@@ -100,6 +100,9 @@ pub struct SignedIn {
     pub contacts: ContactsScreen,
     /// The open contact, while [`Route::ContactDetail`] shows.
     pub contact: Option<ContactDetailScreen>,
+    /// Whether the next read of the open contact follows a research run the
+    /// service has just queued.
+    pub(crate) research_queued: bool,
     /// The blocked callers.
     pub blocked: BlockedScreen,
     /// The District HQ conversation, kept while the workspace is open.
@@ -242,6 +245,7 @@ impl SignedIn {
             call: None,
             contacts: ContactsScreen::default(),
             contact: None,
+            research_queued: false,
             blocked: BlockedScreen::default(),
             hq: HqScreen::default(),
             analytics: AnalyticsScreen::default(),

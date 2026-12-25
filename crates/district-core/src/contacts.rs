@@ -785,6 +785,7 @@ impl SignedIn {
     pub(crate) fn close_contact(&mut self, tickets: &mut Tickets) {
         tickets.cancel_each(&CONTACT_SLOTS);
         self.contact = None;
+        self.research_queued = false;
     }
 
     pub(crate) fn contact_loaded(
@@ -807,14 +808,16 @@ impl SignedIn {
                 }),
                 None => Err(FailureText::unexpected()),
             });
+        let queued = std::mem::take(&mut self.research_queued);
         let researching = self
             .contact
             .as_mut()
-            .is_some_and(|screen| contact_read(screen, result, &mut self.contacts));
+            .is_some_and(|screen| contact_read(screen, result, queued, &mut self.contacts));
         // The only way a finished dossier reaches the screen: the service
         // answers "queued" at once and does the work later, with nothing to say
         // when it is done. A failed read stops the poll rather than retry a
-        // dead session every few seconds.
+        // dead session every few seconds, except the one right after the run
+        // was queued: the poll has not started yet, so it starts here.
         if researching && !tickets.awaiting(Slot::ContactPoll) {
             return Next::Stay(vec![Effect::Wait {
                 ticket: tickets.issue(Slot::ContactPoll),
@@ -852,6 +855,7 @@ impl SignedIn {
         result: Result<ContactWritten, ApiError>,
         tickets: &mut Tickets,
     ) -> Vec<Effect> {
+        self.research_queued = matches!(result, Ok(ContactWritten::Enriched));
         match self.contact.as_mut().map(|screen| settle(screen, result)) {
             Some(Settled::Deleted(contact_id)) => {
                 self.contacts.remove_row(&contact_id);
@@ -908,6 +912,7 @@ impl SignedIn {
 fn contact_read(
     screen: &mut ContactDetailScreen,
     result: Result<ContactDetails, FailureText>,
+    queued: bool,
     contacts: &mut ContactsScreen,
 ) -> bool {
     match (result, &mut screen.contact) {
@@ -919,7 +924,7 @@ fn contact_read(
         }
         (Err(failure), ContactView::Ready(_)) => {
             screen.failure = Some(failure);
-            false
+            queued
         }
         (Err(failure), view) => {
             *view = ContactView::Failed(failure);
