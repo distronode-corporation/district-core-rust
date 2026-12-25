@@ -96,6 +96,9 @@ changes.
 - Booking pages, Working hours: an older read of the date overrides no longer replaces the
   newer list the overrides' editor has read.
 
+- Phone numbers: the A2P 10DLC and the toll-free form are emptied once the carrier has taken
+  the filing. They stayed filled and ready, so one more press sent the same filing again.
+
 ### Tests
 
 - `scripts/sync-endpoints.py` has a `--self-test` that proves its Kotlin parsing

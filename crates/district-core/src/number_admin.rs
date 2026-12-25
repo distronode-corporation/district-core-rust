@@ -1144,10 +1144,14 @@ impl SignedIn {
                 };
                 NumberWrite::Idle
             }
+            // A filed form is emptied: left filled, one more press would file it
+            // a second time.
             NumberAnswer::A2pRegistered(answer) => {
+                admin.a2p_form = A2pForm::default();
                 NumberWrite::Done(ns::numbers_a2p_submitted(l(), &answer.status))
             }
             NumberAnswer::TollFreeFiled(answer) => {
+                admin.toll_free_form = TollFreeForm::default();
                 NumberWrite::Done(ns::numbers_tfv_submitted(l(), &answer.status))
             }
             _ => NumberWrite::Failed {

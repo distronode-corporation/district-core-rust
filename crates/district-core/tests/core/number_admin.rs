@@ -650,7 +650,13 @@ fn an_a2p_registration_is_asked_first_and_reports_what_the_carrier_said() {
         admin(&model).carrier_write.notice(),
         Some("Submitted. The carrier reports IN_PROGRESS.")
     );
-    // The usual first answer: an account step to do first. Offered again.
+    // The filed form is empty, so it is not filed a second time.
+    assert_eq!(admin(&model).a2p_form, A2pForm::default());
+    numbers(&mut model, NumberAdminEvent::AskA2p);
+    assert_eq!(admin(&model).confirmation, None);
+    // The usual first answer: an account step to do first. Offered again, with
+    // what was typed.
+    numbers(&mut model, NumberAdminEvent::EditA2p(a2p_form()));
     numbers(&mut model, NumberAdminEvent::AskA2p);
     let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::Confirm));
     answer(
@@ -663,6 +669,7 @@ fn an_a2p_registration_is_asked_first_and_reports_what_the_carrier_said() {
         }),
     );
     assert!(admin(&model).carrier_write.is_armed());
+    assert_eq!(admin(&model).a2p_form, a2p_form());
 }
 
 #[test]
@@ -678,7 +685,7 @@ fn a_toll_free_verification_needs_its_opt_in_and_is_asked_first() {
     numbers(&mut model, NumberAdminEvent::AskTollFree);
     assert_eq!(admin(&model).confirmation, None, "no opt-in link");
     form.opt_in_image_url = " https://example.com/opt-in.png ".to_owned();
-    numbers(&mut model, NumberAdminEvent::EditTollFree(form));
+    numbers(&mut model, NumberAdminEvent::EditTollFree(form.clone()));
     numbers(&mut model, NumberAdminEvent::AskTollFree);
     let confirmation = admin(&model).confirmation.clone().unwrap();
     assert_eq!(confirmation.title(), "Submit this verification?");
@@ -710,7 +717,12 @@ fn a_toll_free_verification_needs_its_opt_in_and_is_asked_first() {
         admin(&model).carrier_write.notice(),
         Some("Submitted. The carrier reports PENDING_REVIEW.")
     );
+    // The filed form is empty, so it is not filed a second time.
+    assert_eq!(admin(&model).toll_free_form, TollFreeForm::default());
+    numbers(&mut model, NumberAdminEvent::AskTollFree);
+    assert_eq!(admin(&model).confirmation, None);
     // An answer of the wrong kind proves nothing either way.
+    numbers(&mut model, NumberAdminEvent::EditTollFree(form));
     numbers(&mut model, NumberAdminEvent::AskTollFree);
     let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::Confirm));
     answer(&mut model, ticket, Ok(NumberAnswer::Configured));
