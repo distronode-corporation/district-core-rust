@@ -7,13 +7,17 @@
 //! One key per content, however many attempts. When a write reaches the
 //! service and its answer is lost, only the same key lets the service see the
 //! next attempt as the same write. Other content gets a key of its own, and so
-//! does the same content once it has landed: a key kept for either would make
+//! does the same content once it is known to have landed: a key kept for either would make
 //! the service drop a reply or a ticket as a repeat.
 
 use district_model::DeskTicketDraft;
 use uuid::Uuid;
 
 use crate::model::Ticket;
+
+/// How many are kept: every one holds its whole text, and only the newest are
+/// likely to be sent again.
+const KEPT: usize = 16;
 
 /// What a desk write says, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +42,7 @@ struct Unconfirmed {
     attempt: Ticket,
 }
 
-/// The open workspace's unconfirmed desk writes.
+/// The open workspace's unconfirmed desk writes, the oldest first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DeskRetryKeys(Vec<Unconfirmed>);
 
@@ -51,6 +55,9 @@ impl DeskRetryKeys {
             return held.key.clone();
         }
         let key = Uuid::new_v4().to_string();
+        if self.0.len() == KEPT {
+            self.0.remove(0);
+        }
         self.0.push(Unconfirmed {
             write,
             key: key.clone(),

@@ -61,7 +61,7 @@ changes.
 
 - Desk: a reply or a ticket sent again after its answer was lost no longer lands twice. It
   goes with the key it had, so the service sees the repeat; it had a new key at every press.
-  The same words sent again after the first ones landed are still a reply of their own.
+  The same words sent again after a confirmed success get a new key.
 - Contact: "Run research" is not offered again after a run was queued and reading the contact
   back failed. One more press started, and billed, a second run.
 - Contact: "Clear research" is offered only when there is research to clear. A contact that has

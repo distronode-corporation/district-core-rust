@@ -1214,6 +1214,24 @@ fn a_reply_sent_again_keeps_its_key_until_it_lands() {
     assert_eq!(kept, other);
 }
 
+/// The newest sixteen unconfirmed writes keep their keys: each holds its whole
+/// text, so the oldest gives way to a new one.
+#[test]
+fn only_the_newest_unconfirmed_replies_keep_their_keys() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let keys: Vec<String> = (0..17)
+        .map(|n| {
+            let (ticket, key) = send_reply(&mut model, &format!("Reply {n}"));
+            reply_failed(&mut model, ticket);
+            key
+        })
+        .collect();
+    let (ticket, second) = send_reply(&mut model, "Reply 1");
+    assert_eq!(second, keys[1]);
+    reply_failed(&mut model, ticket);
+    assert_ne!(send_reply(&mut model, "Reply 0").1, keys[0]);
+}
+
 /// The key belongs to the ticket too: the same words on another ticket are
 /// another reply, and those written again on the first are still its retry.
 #[test]
