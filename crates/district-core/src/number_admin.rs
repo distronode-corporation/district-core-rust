@@ -45,6 +45,7 @@ use district_model::{
 use crate::failure::FailureText;
 use crate::marketplace::OwnedNumbersList;
 use crate::model::{Effect, Slot, Ticket, Tickets};
+use crate::number_holds::{Hold, HoldRead, NumberHolds};
 use crate::number_registration::{
     NumberRegistrations, RegistrationEvent, RegistrationList, RegistrationWrite, RequirementsState,
 };
@@ -304,6 +305,14 @@ impl NumberWrite {
             ns::numbers_close(l())
         } else {
             ns::numbers_cancel(l())
+        }
+    }
+
+    /// What it changed was read again: after a failure its control is offered
+    /// again, and what went wrong still says so.
+    pub(crate) fn read_back(&mut self) {
+        if let Self::Failed { repeatable, .. } = self {
+            *repeatable = true;
         }
     }
 
@@ -803,6 +812,8 @@ impl SignedIn {
         admin.carrier = CarrierStatus::Loading;
         admin.sip = SipTrunks::Loading;
         admin.verify = VerifyService::Loading;
+        self.number_holds.asked(HoldRead::SipTrunks);
+        self.number_holds.asked(HoldRead::Verify);
         [
             (Slot::NumberCarrier, NumberCall::CarrierStatus),
             (Slot::NumberSip, NumberCall::SipTrunks),
@@ -824,6 +835,45 @@ impl SignedIn {
             if owned.numbers.iter().any(|n| n.phone_number == phone_number && !n.managed))
     }
 
+    /// The number writes held back because one may already have happened. Offer
+    /// a control only when its write is not on its way
+    /// ([`NumberWrite::is_running`]) and what it is about is not held back.
+    pub fn number_holds(&self) -> &NumberHolds {
+        &self.number_holds
+    }
+
+    /// Whether the open confirmation may go ahead now.
+    pub fn can_confirm_number_write(&self) -> bool {
+        self.marketplace
+            .admin
+            .confirmation
+            .as_ref()
+            .is_some_and(|confirmation| self.may_write(confirmation))
+    }
+
+    /// Whether the write `confirmation` commits may be sent now: it is not on
+    /// its way, and what it is about is not held back.
+    fn may_write(&self, confirmation: &NumberConfirmation) -> bool {
+        let admin = &self.marketplace.admin;
+        let hold = match confirmation {
+            NumberConfirmation::Release { phone_number } => Hold::Number(phone_number.clone()),
+            NumberConfirmation::Lookup { phone_number } => Hold::lookup(phone_number),
+            NumberConfirmation::A2p => Hold::A2p,
+            NumberConfirmation::TollFree => Hold::toll_free(&admin.toll_free_form),
+            // One draft's filing that may have happened holds back that draft
+            // alone, not the tab's other writes.
+            NumberConfirmation::SubmitRegistration { bundle_id, .. } => {
+                return admin.registrations.can_file(bundle_id);
+            }
+        };
+        !admin.write_for(confirmation).is_running() && !self.number_holds.holds(&hold)
+    }
+
+    /// Whether the carrier account's write `hold` stands for may be sent now.
+    fn carrier_may(&self, hold: &Hold) -> bool {
+        !self.marketplace.admin.carrier_write.is_running() && !self.number_holds.holds(hold)
+    }
+
     pub(crate) fn number_admin_event(
         &mut self,
         event: NumberAdminEvent,
@@ -836,7 +886,8 @@ impl SignedIn {
         let call = match event {
             NumberAdminEvent::Configure(number)
                 if self.administrable(&number)
-                    && self.marketplace.admin.number_write.is_armed() =>
+                    && !self.marketplace.admin.number_write.is_running()
+                    && !self.number_holds.number(&number) =>
             {
                 let admin = &mut self.marketplace.admin;
                 admin.number_write = NumberWrite::Running;
@@ -864,9 +915,11 @@ impl SignedIn {
                 None
             }
             NumberAdminEvent::CreateSipTrunk => {
+                let may = self.carrier_may(&Hold::SipTrunk);
                 let admin = &mut self.marketplace.admin;
-                (admin.carrier_write.is_armed() && admin.sip_form.is_submittable()).then(|| {
+                (may && admin.sip_form.is_submittable()).then(|| {
                     admin.carrier_write = NumberWrite::Running;
+                    self.number_holds.carrier = Some(Hold::SipTrunk);
                     (
                         Slot::NumberCarrierWrite,
                         NumberCall::CreateSipTrunk(admin.sip_form.draft()),
@@ -874,9 +927,10 @@ impl SignedIn {
                 })
             }
             NumberAdminEvent::SetVerify(enabled) => {
-                let admin = &mut self.marketplace.admin;
-                admin.carrier_write.is_armed().then(|| {
-                    admin.carrier_write = NumberWrite::Running;
+                let may = self.carrier_may(&Hold::Verify);
+                may.then(|| {
+                    self.marketplace.admin.carrier_write = NumberWrite::Running;
+                    self.number_holds.carrier = Some(Hold::Verify);
                     (
                         Slot::NumberCarrierWrite,
                         NumberCall::SetVerifyService(enabled),
@@ -929,9 +983,8 @@ impl SignedIn {
 
     /// Opens `confirmation`, unless its write may not be pressed now.
     pub(crate) fn ask(&mut self, confirmation: NumberConfirmation) {
-        let admin = &mut self.marketplace.admin;
-        if admin.write_for(&confirmation).is_armed() {
-            admin.confirmation = Some(confirmation);
+        if self.may_write(&confirmation) {
+            self.marketplace.admin.confirmation = Some(confirmation);
         }
     }
 
@@ -939,19 +992,11 @@ impl SignedIn {
     /// asked again at the answer, because the write may have started meanwhile.
     /// The confirmation stays open while the write is on its way, to report it.
     fn confirmed(&mut self) -> Option<(Slot, NumberCall)> {
-        let admin = &mut self.marketplace.admin;
-        let confirmation = admin.confirmation.clone()?;
-        let armed = match &confirmation {
-            // One draft's filing that may have happened holds back that draft
-            // alone, not the tab's other writes.
-            NumberConfirmation::SubmitRegistration { bundle_id, .. } => {
-                admin.registrations.can_file(bundle_id)
-            }
-            other => admin.write_for(other).is_armed(),
-        };
-        if !armed {
+        let confirmation = self.marketplace.admin.confirmation.clone()?;
+        if !self.may_write(&confirmation) {
             return None;
         }
+        let admin = &mut self.marketplace.admin;
         Some(match confirmation {
             NumberConfirmation::Release { phone_number } => {
                 admin.number_write = NumberWrite::Running;
@@ -960,10 +1005,12 @@ impl SignedIn {
             }
             NumberConfirmation::Lookup { phone_number } => {
                 admin.lookup_write = NumberWrite::Running;
+                self.number_holds.lookup = Some(Hold::lookup(&phone_number));
                 (Slot::NumberLookup, NumberCall::Lookup(phone_number))
             }
             NumberConfirmation::A2p => {
                 admin.carrier_write = NumberWrite::Running;
+                self.number_holds.carrier = Some(Hold::A2p);
                 (
                     Slot::NumberCarrierWrite,
                     NumberCall::RegisterA2p(admin.a2p_form.draft()),
@@ -971,6 +1018,7 @@ impl SignedIn {
             }
             NumberConfirmation::TollFree => {
                 admin.carrier_write = NumberWrite::Running;
+                self.number_holds.carrier = Some(Hold::toll_free(&admin.toll_free_form));
                 (
                     Slot::NumberCarrierWrite,
                     NumberCall::VerifyTollFree(admin.toll_free_form.draft()),
@@ -1018,15 +1066,31 @@ impl SignedIn {
             };
         } else if tickets.accept(Slot::NumberSip, ticket) {
             admin.sip = match result {
-                Ok(NumberAnswer::SipTrunks(answer)) => SipTrunks::Ready(answer.trunks),
+                Ok(NumberAnswer::SipTrunks(answer)) => {
+                    self.number_holds.landed(HoldRead::SipTrunks);
+                    if self.number_holds.carrier == Some(Hold::SipTrunk)
+                        && !self.number_holds.sip_trunk()
+                    {
+                        admin.carrier_write.read_back();
+                    }
+                    SipTrunks::Ready(answer.trunks)
+                }
                 Ok(_) => SipTrunks::Failed(FailureText::unexpected()),
                 Err(error) => SipTrunks::Failed(FailureText::from_api_error(&error)),
             };
         } else if tickets.accept(Slot::NumberVerify, ticket) {
             admin.verify = match result {
-                Ok(NumberAnswer::VerifyService(answer)) => VerifyService::Ready {
-                    enabled: answer.enabled,
-                },
+                Ok(NumberAnswer::VerifyService(answer)) => {
+                    self.number_holds.landed(HoldRead::Verify);
+                    if self.number_holds.carrier == Some(Hold::Verify)
+                        && !self.number_holds.verify()
+                    {
+                        admin.carrier_write.read_back();
+                    }
+                    VerifyService::Ready {
+                        enabled: answer.enabled,
+                    }
+                }
                 Ok(_) => VerifyService::Failed(FailureText::unexpected()),
                 Err(error) => VerifyService::Failed(FailureText::from_api_error(&error)),
             };
@@ -1040,6 +1104,11 @@ impl SignedIn {
                 }
                 NumberWrite::Idle
             });
+            if admin.lookup_write.unrepeatable_note().is_some()
+                && let Some(looked_up) = self.number_holds.lookup.take()
+            {
+                self.number_holds.hold(looked_up);
+            }
         } else if tickets.accept(Slot::NumberCarrierWrite, ticket) {
             return self.carrier_written(result, tickets);
         } else if tickets.accept(Slot::NumberRequirements, ticket) {
@@ -1062,13 +1131,23 @@ impl SignedIn {
                 Ok(NumberAnswer::Registrations(answer)) => {
                     // A filing read back as no longer a draft was filed after
                     // all: nothing is held back for it any more.
-                    let filed = &mut admin.registrations.unconfirmed_filing;
-                    filed.retain(|id| {
+                    // A draft proves nothing, also in a later list: the status
+                    // changes only at the very end.
+                    let registrations = &mut admin.registrations;
+                    registrations.unconfirmed_filing.retain(|id| {
                         answer
                             .registrations
                             .iter()
                             .all(|r| r.id != *id || r.is_draft())
                     });
+                    if let Some(RegistrationWrite::Submit { bundle_id }) = &registrations.written
+                        && !registrations.unconfirmed_filing.contains(bundle_id)
+                        && registrations.write.unrepeatable_note().is_some()
+                    {
+                        // It was filed after all, and its row says where it
+                        // stands now: what went wrong is told no longer.
+                        registrations.write = NumberWrite::Idle;
+                    }
                     RegistrationList::Ready(answer)
                 }
                 Ok(_) => RegistrationList::Failed(FailureText::unexpected()),
@@ -1109,6 +1188,13 @@ impl SignedIn {
             }
             _ => NumberWrite::Done(ns::numbers_configure_done(l()).to_owned()),
         });
+        // Lost, or released: nothing more is done to the number until the
+        // numbers held are read again.
+        if (reread || admin.number_write.unrepeatable_note().is_some())
+            && let Some(number) = admin.number_written.clone()
+        {
+            self.number_holds.hold(Hold::Number(number));
+        }
         if reread {
             return Next::Stay(self.enter_marketplace(tickets));
         }
@@ -1159,6 +1245,11 @@ impl SignedIn {
                 repeatable: false,
             },
         });
+        if admin.carrier_write.unrepeatable_note().is_some()
+            && let Some(hold) = self.number_holds.carrier.clone()
+        {
+            self.number_holds.hold(hold);
+        }
         Next::Stay(effects)
     }
 }

@@ -42,6 +42,10 @@ changes.
   than the call log has been read. An app that filtered the log's rows for them missed a live call behind a page of
   newer ones, and went on listing one that ended there. While the calls show, the pages under the
   newest one are read for it, up to the first older than a call in progress can be, ten at most.
+- `SignedIn::number_holds()` and `SignedIn::can_confirm_number_write()`: which numbers and
+  filings are held back because a write whose answer was lost may have happened. An app
+  offers a control when its write is not on its way and what it is about is not held back.
+  What is held back is refused whatever an app offers.
 - `caller_label()`: who a call is with, as its title, in the app's language. A caller without a
   number is "Unknown" rather than the service's stand-in for one or the carrier's word for a
   withheld one, such as "anonymous". `call_from()`: the number a call came from, `None` for such
@@ -98,6 +102,11 @@ changes.
 
 - Phone numbers: the A2P 10DLC and the toll-free form are emptied once the carrier has taken
   the filing. They stayed filled and ready, so one more press sent the same filing again.
+- Phone numbers: when the answer to a release, a filing or another one-time action is lost,
+  only that number or filing is held back, not every number. A reload reads the current state
+  again and gives the action back; where no list shows the result, and for a filing that still
+  reads as a draft, it stays held while the workspace is open. A number gone from the list
+  reads as released. A released number offers nothing while the numbers are read again.
 
 ### Tests
 

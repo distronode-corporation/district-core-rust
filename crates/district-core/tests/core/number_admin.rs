@@ -14,8 +14,8 @@ use district_api::{ApiError, ErrorDetail, RetryReason, UnauthorizedReason};
 use district_core::{
     A2pForm, CarrierStatus, Effect, Event, MarketplaceEvent, MarketplaceScreen, MarketplaceTab,
     Model, NumberAdmin, NumberAdminEvent, NumberAnswer, NumberCall, NumberConfirmation,
-    NumberWrite, OwnedNumbersList, Route, SessionState, SipTrunkForm, SipTrunks, Ticket,
-    TollFreeForm, VerifyService, carrier_balance, carrier_number_count, carrier_state,
+    NumberHolds, NumberWrite, OwnedNumbersList, Route, SessionState, SipTrunkForm, SipTrunks,
+    Ticket, TollFreeForm, VerifyService, carrier_balance, carrier_number_count, carrier_state,
     number_actions_note, number_row_note, sip_trunk_meta, verify_state,
 };
 use district_model::{
@@ -45,6 +45,22 @@ fn screen(model: &Model) -> &MarketplaceScreen {
 
 fn admin(model: &Model) -> &NumberAdmin {
     &screen(model).admin
+}
+
+fn holds(model: &Model) -> &NumberHolds {
+    signed_in(model).number_holds()
+}
+
+/// The held numbers' read in `effects` answers `result`.
+fn owned(model: &mut Model, effects: &[Effect], result: Result<OwnedNumbersResponse, ApiError>) {
+    let ticket = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::LoadOwnedNumbers { ticket, .. } => Some(*ticket),
+            _ => None,
+        })
+        .expect("the numbers are read");
+    model.update(Event::OwnedNumbersLoaded { ticket, result });
 }
 
 fn numbers(model: &mut Model, event: NumberAdminEvent) -> Vec<Effect> {
@@ -364,9 +380,44 @@ fn a_release_that_may_have_happened_is_not_offered_again() {
             .starts_with("We could not confirm")
     );
     assert_eq!(write.close_label(), "Close");
+    assert!(holds(&model).number(OWN));
     numbers(&mut model, NumberAdminEvent::AskRelease(OWN.to_owned()));
     assert_eq!(admin(&model).confirmation, None);
     assert!(numbers(&mut model, NumberAdminEvent::Configure(OWN.to_owned())).is_empty());
+
+    // A read that fails opens nothing; one that lands does, and what went wrong
+    // still says so.
+    let effects = model.update(Event::Refresh);
+    owned(&mut model, &effects, Err(server_error()));
+    assert!(holds(&model).number(OWN));
+    let effects = model.update(Event::Refresh);
+    owned(
+        &mut model,
+        &effects,
+        Ok(fixture("district-provider-numbers.json")),
+    );
+    assert!(!holds(&model).number(OWN));
+    assert!(admin(&model).number_write.is_armed());
+    assert!(admin(&model).number_write.notice().is_some());
+    assert_eq!(admin(&model).number_write.unrepeatable_note(), None);
+    numbers(&mut model, NumberAdminEvent::AskRelease(OWN.to_owned()));
+    assert!(signed_in(&model).can_confirm_number_write());
+
+    // A whole list without the number: it was released. A partial one proves
+    // nothing, so the number stays held back.
+    for partial in [true, false] {
+        let mut model = on_numbers(AGENCY, "agency");
+        let ticket = releasing(&mut model);
+        answer(&mut model, ticket, Err(server_error()));
+        let effects = model.update(Event::Refresh);
+        let mut held: OwnedNumbersResponse = fixture("district-provider-numbers.json");
+        held.numbers.retain(|n| n.phone_number != OWN);
+        held.partial = partial;
+        owned(&mut model, &effects, Ok(held));
+        let released = NumberWrite::Done("Released.".to_owned());
+        assert_eq!(admin(&model).number_write == released, !partial);
+        assert_eq!(holds(&model).number(OWN), partial);
+    }
 
     // A refusal proves nothing happened: offered again.
     let mut model = on_numbers(AGENCY, "agency");
@@ -378,6 +429,71 @@ fn a_release_that_may_have_happened_is_not_offered_again() {
     );
     assert!(admin(&model).number_write.is_armed());
     assert_eq!(admin(&model).number_write.close_label(), "Cancel");
+}
+
+#[test]
+fn a_lost_release_holds_back_that_number_alone() {
+    let mut model = on_numbers(AGENCY, "agency");
+    let effects = model.update(Event::Refresh);
+    let mut held: OwnedNumbersResponse = fixture("district-provider-numbers.json");
+    let mut second = held
+        .numbers
+        .iter()
+        .find(|n| n.phone_number == OWN)
+        .unwrap()
+        .clone();
+    second.phone_number = "+14165550123".to_owned();
+    held.numbers.push(second);
+    owned(&mut model, &effects, Ok(held));
+    let ticket = releasing(&mut model);
+    // Asked before the answer was lost: it may be older than the release.
+    let early = model.update(Event::Refresh);
+    answer(&mut model, ticket, Err(server_error()));
+    owned(
+        &mut model,
+        &early,
+        Ok(fixture("district-provider-numbers.json")),
+    );
+    assert!(holds(&model).number(OWN));
+    assert!(!holds(&model).number("+14165550123"));
+
+    let mut model = on_numbers(AGENCY, "agency");
+    let ticket = releasing(&mut model);
+    answer(&mut model, ticket, Err(server_error()));
+    let effects = model.update(Event::Refresh);
+    model.update(Event::SelectWorkspace(CLIENT.to_owned()));
+    owned(
+        &mut model,
+        &effects,
+        Ok(fixture("district-provider-numbers.json")),
+    );
+    assert!(
+        !holds(&model).number(OWN),
+        "another workspace holds nothing back"
+    );
+}
+
+#[test]
+fn a_released_number_offers_nothing_before_the_numbers_are_read_again() {
+    let mut model = on_numbers(AGENCY, "agency");
+    let ticket = releasing(&mut model);
+    let effects = answer(
+        &mut model,
+        ticket,
+        Ok(NumberAnswer::Released(NumberReleaseResponse {
+            success: true,
+            warnings: vec![],
+        })),
+    );
+    assert!(holds(&model).number(OWN));
+    assert!(numbers(&mut model, NumberAdminEvent::Configure(OWN.to_owned())).is_empty());
+    assert_eq!(admin(&model).number_write.unrepeatable_note(), None);
+    owned(
+        &mut model,
+        &effects,
+        Ok(fixture("district-provider-numbers.json")),
+    );
+    assert!(!holds(&model).number(OWN));
 }
 
 #[test]
@@ -511,6 +627,14 @@ fn a_lookup_is_asked_first_and_its_answer_kept_apart() {
     numbers(&mut model, NumberAdminEvent::CancelConfirmation);
     numbers(&mut model, NumberAdminEvent::AskLookup);
     assert_eq!(admin(&model).confirmation, None);
+    // That number, however it is written; another may be looked up.
+    assert!(holds(&model).lookup("+1 212 555-0142"));
+    numbers(
+        &mut model,
+        NumberAdminEvent::EditLookup("+12125550143".to_owned()),
+    );
+    numbers(&mut model, NumberAdminEvent::AskLookup);
+    assert!(signed_in(&model).can_confirm_number_write());
 }
 
 #[test]
@@ -574,6 +698,40 @@ fn a_sip_trunk_is_created_from_a_complete_form_and_read_back() {
     );
     assert!(admin(&model).carrier_write.is_armed());
     assert_eq!(admin(&model).sip_form, typed);
+
+    // One whose answer was lost waits for a read of the trunks, and holds back
+    // nothing else.
+    let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::CreateSipTrunk));
+    answer(&mut model, ticket, Err(server_error()));
+    assert!(holds(&model).sip_trunk());
+    assert!(!holds(&model).verify());
+    assert!(numbers(&mut model, NumberAdminEvent::CreateSipTrunk).is_empty());
+    let [_, sip, verify] = carrier_reads(&model.update(Event::Refresh));
+    answer(&mut model, verify, Ok(sender(false)));
+    assert!(holds(&model).sip_trunk());
+    answer(&mut model, sip, Err(server_error()));
+    assert!(holds(&model).sip_trunk());
+    let [_, sip, _] = carrier_reads(&model.update(Event::Refresh));
+    answer(
+        &mut model,
+        sip,
+        Ok(NumberAnswer::SipTrunks(SipTrunksResponse {
+            success: true,
+            trunks: vec![trunk()],
+        })),
+    );
+    assert!(!holds(&model).sip_trunk());
+    assert!(admin(&model).carrier_write.is_armed());
+    called(&numbers(&mut model, NumberAdminEvent::CreateSipTrunk));
+}
+
+/// The passcode sender's state, as the service answers it.
+fn sender(enabled: bool) -> NumberAnswer {
+    NumberAnswer::VerifyService(VerifyServiceResponse {
+        success: true,
+        enabled,
+        verify_service_sid: None,
+    })
 }
 
 #[test]
@@ -595,6 +753,13 @@ fn the_passcode_sender_is_set_once_and_its_answer_adopted() {
     let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::SetVerify(false)));
     answer(&mut model, ticket, Err(server_error()));
     assert!(!admin(&model).carrier_write.is_armed());
+    assert!(holds(&model).verify());
+    assert!(numbers(&mut model, NumberAdminEvent::SetVerify(false)).is_empty());
+    let [_, _, verify] = carrier_reads(&model.update(Event::Refresh));
+    answer(&mut model, verify, Ok(sender(true)));
+    assert!(!holds(&model).verify());
+    assert!(admin(&model).carrier_write.is_armed());
+    called(&numbers(&mut model, NumberAdminEvent::SetVerify(false)));
 }
 
 fn a2p_form() -> A2pForm {
@@ -670,6 +835,19 @@ fn an_a2p_registration_is_asked_first_and_reports_what_the_carrier_said() {
     );
     assert!(admin(&model).carrier_write.is_armed());
     assert_eq!(admin(&model).a2p_form, a2p_form());
+    // Lost: no read says how it went, so it stays held back, alone.
+    numbers(&mut model, NumberAdminEvent::AskA2p);
+    let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::Confirm));
+    answer(&mut model, ticket, Err(server_error()));
+    for ticket in carrier_reads(&model.update(Event::Refresh)) {
+        answer(&mut model, ticket, Ok(sender(false)));
+    }
+    assert!(holds(&model).a2p());
+    assert!(NumberHolds::note(holds(&model).a2p()).is_some());
+    assert_eq!(NumberHolds::note(holds(&model).verify()), None);
+    numbers(&mut model, NumberAdminEvent::AskA2p);
+    assert_eq!(admin(&model).confirmation, None);
+    called(&numbers(&mut model, NumberAdminEvent::SetVerify(true)));
 }
 
 #[test]
@@ -727,6 +905,16 @@ fn a_toll_free_verification_needs_its_opt_in_and_is_asked_first() {
     let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::Confirm));
     answer(&mut model, ticket, Ok(NumberAnswer::Configured));
     assert!(!admin(&model).carrier_write.is_armed());
+    // It holds back that number's verification, not another number's.
+    numbers(&mut model, NumberAdminEvent::AskTollFree);
+    assert_eq!(admin(&model).confirmation, None);
+    let mut other = admin(&model).toll_free_form.clone();
+    assert!(holds(&model).toll_free(&other));
+    other.phone_number = "+18005550189".to_owned();
+    assert!(!holds(&model).toll_free(&other));
+    numbers(&mut model, NumberAdminEvent::EditTollFree(other));
+    numbers(&mut model, NumberAdminEvent::AskTollFree);
+    assert!(signed_in(&model).can_confirm_number_write());
 }
 
 #[test]

@@ -879,7 +879,15 @@ fn two_filings_that_may_have_happened_hold_back_both_drafts() {
     assert!(!tab.can_file("bu_other"));
     assert_eq!(tab.unconfirmed_filing.len(), 2);
 
-    // A draft read back as filed is held back no longer: it was filed.
+    assert!(tab.write.unrepeatable_note().is_some());
+
+    // A read that fails opens neither.
+    let (ticket, _) = called(&event(&mut model, RegistrationEvent::Reload));
+    answer(&mut model, ticket, Err(server_error()));
+    assert_eq!(registrations(&model).unconfirmed_filing.len(), 2);
+
+    // Read again: the one filed is filed. The other still reads as a draft,
+    // which proves nothing, so it stays held back.
     let (ticket, _) = called(&event(&mut model, RegistrationEvent::Reload));
     answer(
         &mut model,
@@ -889,10 +897,21 @@ fn two_filings_that_may_have_happened_hold_back_both_drafts() {
             filing("bu_other", "draft"),
         ])),
     );
-    assert_eq!(
-        registrations(&model).unconfirmed_filing,
-        ["bu_other".to_owned()].into()
+    let tab = registrations(&model);
+    assert_eq!(tab.unconfirmed_filing, ["bu_other".to_owned()].into());
+    assert!(!tab.can_file("bu_draft"));
+    assert!(!tab.can_file("bu_other"));
+    assert!(tab.write.unrepeatable_note().is_some());
+    // Read back as filed, it is held back no longer.
+    let (ticket, _) = called(&event(&mut model, RegistrationEvent::Reload));
+    answer(
+        &mut model,
+        ticket,
+        Ok(listing(vec![filing("bu_other", "pending-review")])),
     );
+    let tab = registrations(&model);
+    assert!(tab.unconfirmed_filing.is_empty());
+    assert_eq!(tab.write, NumberWrite::Idle);
 }
 
 #[test]
