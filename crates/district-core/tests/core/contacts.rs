@@ -723,9 +723,9 @@ fn an_edit_leaves_alone_what_a_read_changed_meanwhile() {
     let renamed = json!({"dgiStatus": "pending", "name": "Ada Lovelace"});
     for (typed_email, expected) in [
         (
-            Some("ada@new.example"),
+            Some("ada.new@example.com"),
             Some(UpdateContactRequest {
-                email: Some("ada@new.example".to_owned()),
+                email: Some("ada.new@example.com".to_owned()),
                 ..unchanged(ADA)
             }),
         ),
