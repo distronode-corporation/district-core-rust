@@ -335,16 +335,14 @@ impl ContactDetailScreen {
     }
 }
 
-/// Keys the service keeps in the research map that are no part of the
-/// research: the contact's tags, and the id a messaging carrier knows the
-/// contact by. Clearing the research leaves them.
-const NOT_RESEARCH: [&str; 2] = ["tags", "sinchContactId"];
-
-/// Whether the map holds any research.
+/// Whether the map holds a dossier: its summary is there. It also holds what is
+/// no research, for a contact never researched and for one whose research was
+/// cleared: tags, a carrier's id, and what a carrier knows about the caller.
 fn has_research(intelligence: &Map<String, Value>) -> bool {
     intelligence
-        .keys()
-        .any(|key| !NOT_RESEARCH.contains(&key.as_str()))
+        .get("executiveSummary")
+        .and_then(Value::as_str)
+        .is_some_and(|summary| !summary.trim().is_empty())
 }
 
 /// What the contact screen may offer now.

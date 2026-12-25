@@ -68,8 +68,7 @@ changes.
 - Contact: "Run research" is not offered again after a run was queued and reading the contact
   back failed. One more press started, and billed, a second run.
 - Contact: "Clear research" is offered only when there is research to clear. A contact that has
-  only tags, or an internal id the service keeps beside them, was offered it too, and it
-  changed nothing.
+  only tags, an internal id, or what a carrier says about the caller was offered it too.
 - Contacts: a next page asked for while the list is read again is dropped when the new list
   lands. It was added after the first page of the new list, leaving out the contacts between
   them (#160).

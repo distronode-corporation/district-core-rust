@@ -1072,14 +1072,19 @@ fn a_research_run_the_service_refuses_says_why() {
     );
 }
 
-/// Clearing leaves the contact's tags and a carrier's id in the same map, so
-/// those alone are nothing to clear.
+/// The map also holds the contact's tags, a carrier's id and what a carrier
+/// knows about the caller, so only a summary is research to clear.
 #[test]
-fn tags_alone_are_no_research_to_clear() {
+fn only_a_summary_is_research_to_clear() {
     for (intelligence, clearable) in [
         (json!(null), false),
         (json!({}), false),
-        (json!({"tags": ["vip"], "sinchContactId": "01ABC"}), false),
+        (json!({"tags": ["vip"]}), false),
+        (
+            json!({"tags": ["vip"], "sinchContactId": "01ABC", "callerIntel": {"carrier": "Bell"}}),
+            false,
+        ),
+        (json!({"executiveSummary": " "}), false),
         (
             json!({"tags": ["vip"], "executiveSummary": "A builder."}),
             true,
