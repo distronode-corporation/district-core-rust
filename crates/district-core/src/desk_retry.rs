@@ -108,12 +108,9 @@ impl Unconfirmed {
                 .is_none_or(|at| now.duration_since(at) <= KEPT_FOR)
     }
 
-    /// Whether `message` is this reply, posted by an attempt whose answer was
-    /// lost.
-    fn is(&self, message: &DeskMessage) -> bool {
-        let DeskWrite::Reply { message: words, .. } = &self.write else {
-            return false;
-        };
+    /// Whether `message` is this reply, which said `words`, posted by an attempt
+    /// whose answer was lost.
+    fn is(&self, words: &str, message: &DeskMessage) -> bool {
         message.author_type == "team"
             && message.body.trim() == words
             && !self.seen.contains(&message.id)
@@ -221,7 +218,8 @@ impl DeskRetryKeys {
             if on != ticket_id {
                 return true;
             }
-            let landed = !held.sending && held.maybe_posted && thread.iter().any(|m| held.is(m));
+            let landed =
+                !held.sending && held.maybe_posted && thread.iter().any(|m| held.is(message, m));
             // The writes are in the order sent, so the last one here decides.
             posted.latest = landed;
             posted.in_box |= landed && message == reply && held.is_kept(now);
@@ -342,6 +340,29 @@ mod tests {
         let found = keys.settle("t-1", &[posted], "Thanks!", at(3));
         assert!(found.latest && found.in_box);
         assert!(keys.0.is_empty());
+    }
+
+    /// A ticket whose answer was lost is not looked for in another ticket's thread:
+    /// it keeps its key.
+    #[test]
+    fn a_ticket_being_raised_is_left_alone_by_a_thread() {
+        let raised = DeskWrite::Raise(DeskTicketDraft {
+            subject: "Thanks!".to_owned(),
+            message: "Thanks!".to_owned(),
+            requester_name: None,
+            requester_email: None,
+            requester_phone: None,
+            contact_id: None,
+        });
+        let mut tickets = Tickets::default();
+        let attempt = tickets.issue(Slot::DeskCreate);
+        let mut keys = DeskRetryKeys::default();
+        keys.key(raised, attempt, &[], at(0));
+        keys.failed(attempt, &lost());
+        let thread = [message("m-2", "team", "Thanks!", at(1))];
+        let found = keys.settle("t-1", &thread, "Thanks!", at(2));
+        assert_eq!(found, Posted::default());
+        assert_eq!(keys.0.len(), 1);
     }
 
     /// A refused reply was not posted, so the same words in the thread are a
