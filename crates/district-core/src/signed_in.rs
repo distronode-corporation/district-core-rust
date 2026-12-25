@@ -29,8 +29,11 @@ use crate::billing::BillingScreen;
 use crate::call::{ActiveCall, CallEnd};
 use crate::calls::{CallDetailScreen, CallLog};
 use crate::compose::COMPOSE_SLOTS;
-use crate::contacts::{BlockedScreen, ContactDetailScreen, ContactList, ContactsScreen};
+use crate::contacts::{
+    BlockedScreen, ContactDetailScreen, ContactForm, ContactList, ContactsScreen,
+};
 use crate::desk::{DeskQueue, DeskScreen, DeskSettingsView, DeskTicketScreen};
+use crate::desk_retry::DeskRetryKeys;
 use crate::devices::{Confirmation, DeviceRow, DevicesEvent, DevicesList, DevicesScreen};
 use crate::dialer::{DialerScreen, PendingDial};
 use crate::failure::FailureText;
@@ -100,6 +103,15 @@ pub struct SignedIn {
     pub contacts: ContactsScreen,
     /// The open contact, while [`Route::ContactDetail`] shows.
     pub contact: Option<ContactDetailScreen>,
+    /// What the open contact's form held when it opened. A read that lands
+    /// while it is open replaces the contact, and what the member left alone is
+    /// still no change.
+    pub(crate) contact_edited_from: ContactForm,
+    /// Whether the next read of the open contact follows a research run the
+    /// service has just queued.
+    pub(crate) research_queued: bool,
+    /// What the open contact shows for its last read again, when that failed.
+    pub(crate) contact_read_failure: Option<FailureText>,
     /// The blocked callers.
     pub blocked: BlockedScreen,
     /// The District HQ conversation, kept while the workspace is open.
@@ -127,6 +139,9 @@ pub struct SignedIn {
     pub desk_ticket: Option<DeskTicketScreen>,
     /// The help desk's settings form, while [`Route::DeskSettings`] shows.
     pub desk_settings: Option<DeskSettingsView>,
+    /// The keys of the desk writes not known to have landed. Here and not on
+    /// their screens: a ticket closed and opened again is still the same retry.
+    pub(crate) desk_retry: DeskRetryKeys,
     /// The support requests.
     pub support: SupportScreen,
     /// The open support request, while [`Route::SupportRequest`] shows.
@@ -242,6 +257,9 @@ impl SignedIn {
             call: None,
             contacts: ContactsScreen::default(),
             contact: None,
+            contact_edited_from: ContactForm::default(),
+            research_queued: false,
+            contact_read_failure: None,
             blocked: BlockedScreen::default(),
             hq: HqScreen::default(),
             analytics: AnalyticsScreen::default(),
@@ -254,6 +272,7 @@ impl SignedIn {
             desk: DeskScreen::default(),
             desk_ticket: None,
             desk_settings: None,
+            desk_retry: DeskRetryKeys::default(),
             support: SupportScreen::default(),
             support_request: None,
             rooms: RoomsScreen::default(),
@@ -581,6 +600,7 @@ impl SignedIn {
         self.desk = DeskScreen::default();
         self.desk_ticket = None;
         self.desk_settings = None;
+        self.desk_retry = DeskRetryKeys::default();
         self.support = SupportScreen::default();
         self.support_request = None;
         self.rooms = RoomsScreen::default();

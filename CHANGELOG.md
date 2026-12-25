@@ -59,6 +59,21 @@ changes.
 
 ### Fixed
 
+- Desk: a reply or a ticket sent again after its answer was lost no longer lands twice. It
+  goes with the key it had, so the service sees the repeat; it had a new key at every press.
+  The same words sent again after a confirmed success get a new key, and so do those written
+  again more than ten minutes after they left the box: they are taken for another reply. When the
+  answer to a reply is lost the ticket is read again before anything else is sent, and a reply
+  that is in it is taken as sent.
+- Desk: the queue's row follows its ticket whenever the ticket is read, not only after a change
+  made here.
+- Contact: removing the phone number or the email address removes it. The emptied field was left
+  out of the change, which the service reads as "keep it", so the old value came back after Save.
+  An edit now sends only what was changed, so it no longer writes older values over newer ones.
+- Contact: "Run research" is not offered again after a run was queued and reading the contact
+  back failed. One more press started, and billed, a second run.
+- Contact: "Clear research" is offered only when there is research to clear. A contact that has
+  only tags, an internal id, or what a carrier says about the caller was offered it too.
 - Contacts: a next page asked for while the list is read again is dropped when the new list
   lands. It was added after the first page of the new list, leaving out the contacts between
   them (#160).

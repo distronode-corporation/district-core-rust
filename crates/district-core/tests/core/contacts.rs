@@ -579,10 +579,10 @@ fn a_contact_that_cannot_be_read_says_why() {
     assert!(failure.message.contains("does not understand"));
 }
 
-/// The service replaces every field, so the change starts from the contact as
-/// read and changes only what the form does.
+/// The service leaves a field that is not sent as it is, so an edit sends what
+/// the form changed and nothing else.
 #[test]
-fn an_edit_sends_the_whole_contact_with_what_changed() {
+fn an_edit_sends_only_what_changed() {
     let ada = contact(ADA, json!({}));
     let mut model = opened("agency", ada.clone());
     contacts_event(&mut model, ContactsEvent::StartEdit);
@@ -615,11 +615,11 @@ fn an_edit_sends_the_whole_contact_with_what_changed() {
         *change,
         UpdateContactRequest {
             name: Some("Ada Lovelace".to_owned()),
-            phone_number: None,
-            ..UpdateContactRequest::from_contact(&ada)
-        }
+            phone_number: Some(String::new()),
+            ..unchanged(ADA)
+        },
+        "an emptied field is sent empty: left out, the old value would stay"
     );
-    assert_eq!(change.linkedin.as_deref(), Some("ada-l"), "kept");
     assert_eq!(screen(&model).saving, Some(ContactAction::Save));
     assert_eq!(controls(&model), ContactControls::default());
     // One change at a time, and the form stays while it is on its way.
@@ -651,6 +651,111 @@ fn an_edit_sends_the_whole_contact_with_what_changed() {
     });
     assert_eq!(read(&model).name, "Ada Lovelace");
     assert_eq!(rows(&model).contacts[0], renamed);
+}
+
+/// A change to the contact `id` that changes nothing.
+fn unchanged(id: &str) -> UpdateContactRequest {
+    UpdateContactRequest {
+        contact_id: id.to_owned(),
+        name: None,
+        phone_number: None,
+        email: None,
+        linkedin: None,
+        context_summary: None,
+        budget: None,
+        timeline: None,
+        website: None,
+    }
+}
+
+/// Either way to reach a contact can be removed or added, and white space
+/// around a value is no change.
+#[test]
+fn an_edit_can_remove_an_address_and_add_a_number() {
+    let form = |name: &str, phone_number: &str, email: &str| ContactForm {
+        name: name.to_owned(),
+        phone_number: phone_number.to_owned(),
+        email: email.to_owned(),
+    };
+    let cases = [
+        (
+            json!({}),
+            form("Ada", "+12125550142", " "),
+            Some(UpdateContactRequest {
+                email: Some(String::new()),
+                ..unchanged(ADA)
+            }),
+        ),
+        (
+            json!({"phoneNumber": null}),
+            form("Ada", " +12125550142 ", "ada@example.com"),
+            Some(UpdateContactRequest {
+                phone_number: Some("+12125550142".to_owned()),
+                ..unchanged(ADA)
+            }),
+        ),
+        (
+            json!({"phoneNumber": null}),
+            form(" Ada ", " ", " ada@example.com "),
+            None,
+        ),
+    ];
+    for (held, form, expected) in cases {
+        let mut model = opened("agency", contact(ADA, held));
+        contacts_event(&mut model, ContactsEvent::StartEdit);
+        contacts_event(&mut model, ContactsEvent::Edit(form));
+        let effects = contacts_event(&mut model, ContactsEvent::SaveEdit);
+        let Some(expected) = expected else {
+            assert!(effects.is_empty(), "{effects:?}");
+            assert_eq!(screen(&model).editing, None);
+            continue;
+        };
+        assert_eq!(write(&effects).1, ContactWrite::Update(Box::new(expected)));
+    }
+}
+
+/// A read that lands while the form is open, as the reads after a research run
+/// do, does not turn what the member left alone into a change: sent, the older
+/// name would replace the newer one.
+#[test]
+fn an_edit_leaves_alone_what_a_read_changed_meanwhile() {
+    let pending = json!({"dgiStatus": "pending"});
+    let renamed = json!({"dgiStatus": "pending", "name": "Ada Lovelace"});
+    for (typed_email, expected) in [
+        (
+            Some("ada.new@example.com"),
+            Some(UpdateContactRequest {
+                email: Some("ada.new@example.com".to_owned()),
+                ..unchanged(ADA)
+            }),
+        ),
+        (None, None),
+    ] {
+        let mut model = opened("agency", contact(ADA, pending.clone()));
+        contacts_event(&mut model, ContactsEvent::StartEdit);
+        let mut form = screen(&model).editing.clone().expect("the form is open");
+        let read_again = last_ticket(&model.update(Event::Refresh));
+        model.update(Event::ContactLoaded {
+            ticket: read_again,
+            result: Ok(detail_of(contact(ADA, renamed.clone()))),
+        });
+        assert_eq!(read(&model).name, "Ada Lovelace");
+        assert_eq!(screen(&model).editing.as_ref(), Some(&form));
+        if let Some(email) = typed_email {
+            form.email = email.to_owned();
+            contacts_event(&mut model, ContactsEvent::Edit(form));
+        }
+        let effects = contacts_event(&mut model, ContactsEvent::SaveEdit);
+        match expected {
+            Some(expected) => {
+                assert_eq!(write(&effects).1, ContactWrite::Update(Box::new(expected)));
+            }
+            None => {
+                assert!(effects.is_empty(), "{effects:?}");
+                assert_eq!(screen(&model).editing, None);
+            }
+        }
+    }
 }
 
 #[test]
@@ -888,6 +993,168 @@ fn a_failed_poll_stops_and_keeps_the_contact() {
     assert!(model.update(Event::WaitOver { ticket: poll }).is_empty());
 }
 
+/// No status means no research and none queued: a run is offered, and nothing is
+/// read again until one is started.
+#[test]
+fn a_contact_never_researched_is_offered_a_run_and_not_polled() {
+    let mut model = opened("agency", contact(SPARSE, json!({"dgiStatus": null})));
+    assert!(controls(&model).can_enrich);
+    let effects = model.update(Event::Refresh);
+    assert!(
+        model
+            .update(Event::ContactLoaded {
+                ticket: last_ticket(&effects),
+                result: Ok(detail_of(contact(SPARSE, json!({"dgiStatus": null})))),
+            })
+            .is_empty()
+    );
+    assert_eq!(read(&model).dgi_status, None);
+}
+
+/// A run is paid for once it is queued: a read back that fails does not offer
+/// another one.
+#[test]
+fn a_queued_run_is_not_offered_again_when_the_read_back_fails() {
+    for before in [
+        json!({}),
+        json!({"dgiStatus": "failed", "dgiError": "No website"}),
+    ] {
+        let mut model = opened("agency", contact(SPARSE, before));
+        let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+        let reread = last_ticket(&model.update(Event::ContactWritten {
+            ticket: queued,
+            result: Ok(ContactWritten::Enriched),
+        }));
+        let effects = model.update(Event::ContactLoaded {
+            ticket: reread,
+            result: Err(server_error()),
+        });
+        assert_eq!(read(&model).dgi_status.as_deref(), Some("pending"));
+        assert_eq!(read(&model).dgi_error, None);
+        assert!(!controls(&model).can_enrich);
+        assert!(contacts_event(&mut model, ContactsEvent::Enrich).is_empty());
+        assert!(
+            screen(&model).failure.is_some(),
+            "the failed read is still said"
+        );
+        // It is read again on its own, and a second failed read ends that.
+        let [Effect::Wait { ticket: poll, .. }] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        let reread = last_ticket(&model.update(Event::WaitOver { ticket: *poll }));
+        assert!(
+            model
+                .update(Event::ContactLoaded {
+                    ticket: reread,
+                    result: Err(server_error()),
+                })
+                .is_empty()
+        );
+    }
+}
+
+/// The run stays queued whatever else is changed before it is read back, and a
+/// read that works ends the failure of the one before it.
+#[test]
+fn a_queued_run_is_read_again_after_another_change() {
+    let mut model = opened("agency", contact(SPARSE, json!({})));
+    let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+    let reread = last_ticket(&model.update(Event::ContactWritten {
+        ticket: queued,
+        result: Ok(ContactWritten::Enriched),
+    }));
+    contacts_event(&mut model, ContactsEvent::AskBlock);
+    let (block, _) = write(&contacts_event(&mut model, ContactsEvent::Confirm));
+    model.update(Event::ContactWritten {
+        ticket: block,
+        result: Err(server_error()),
+    });
+    contacts_event(&mut model, ContactsEvent::DismissFailure);
+    let effects = model.update(Event::ContactLoaded {
+        ticket: reread,
+        result: Err(server_error()),
+    });
+    let [Effect::Wait { ticket: poll, .. }] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert!(screen(&model).failure.is_some());
+    let reread = last_ticket(&model.update(Event::WaitOver { ticket: *poll }));
+    model.update(Event::ContactLoaded {
+        ticket: reread,
+        result: Ok(detail_of(contact(SPARSE, json!({"dgiStatus": "complete"})))),
+    });
+    assert_eq!(read(&model).dgi_status.as_deref(), Some("complete"));
+    assert_eq!(screen(&model).failure, None);
+}
+
+/// A read that works does not take away why a change failed, even when a read
+/// had failed for the same reason before.
+#[test]
+fn a_read_that_works_keeps_the_failure_of_a_change() {
+    let mut model = opened("agency", contact(SPARSE, json!({})));
+    let effects = model.update(Event::Refresh);
+    model.update(Event::ContactLoaded {
+        ticket: last_ticket(&effects),
+        result: Err(server_error()),
+    });
+    let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+    model.update(Event::ContactWritten {
+        ticket: queued,
+        result: Err(server_error()),
+    });
+    let effects = model.update(Event::Refresh);
+    model.update(Event::ContactLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(detail_of(contact(SPARSE, json!({})))),
+    });
+    assert!(screen(&model).failure.is_some());
+}
+
+/// A read that failed while a change was on its way is over with the next one
+/// that works, though the change went through in between.
+#[test]
+fn a_failed_read_during_a_change_is_over_with_the_next_read() {
+    let mut model = opened("agency", contact(SPARSE, json!({})));
+    let read_again = last_ticket(&model.update(Event::Refresh));
+    let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+    model.update(Event::ContactLoaded {
+        ticket: read_again,
+        result: Err(server_error()),
+    });
+    assert!(screen(&model).failure.is_some());
+    let reread = last_ticket(&model.update(Event::ContactWritten {
+        ticket: queued,
+        result: Ok(ContactWritten::Enriched),
+    }));
+    model.update(Event::ContactLoaded {
+        ticket: reread,
+        result: Ok(detail_of(contact(SPARSE, json!({"dgiStatus": "complete"})))),
+    });
+    assert_eq!(screen(&model).failure, None);
+}
+
+/// A failed read does not take the place of why a change failed, so the next
+/// read that works does not take it off the screen.
+#[test]
+fn a_failed_read_leaves_the_failure_of_a_change() {
+    let mut model = opened("agency", contact(SPARSE, json!({})));
+    let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+    model.update(Event::ContactWritten {
+        ticket: queued,
+        result: Err(refusal("Research is off")),
+    });
+    let refused = screen(&model).failure.clone();
+    assert!(refused.is_some());
+    for result in [
+        Err(server_error()),
+        Ok(detail_of(contact(SPARSE, json!({})))),
+    ] {
+        let ticket = last_ticket(&model.update(Event::Refresh));
+        model.update(Event::ContactLoaded { ticket, result });
+        assert_eq!(screen(&model).failure, refused);
+    }
+}
+
 #[test]
 fn a_research_run_the_service_refuses_says_why() {
     let mut model = opened("agency", contact(SPARSE, json!({"dgiStatus": "failed"})));
@@ -905,6 +1172,38 @@ fn a_research_run_the_service_refuses_says_why() {
         screen(&model).failure.as_ref().unwrap().message,
         "Turn on Global Intelligence in workspace settings."
     );
+}
+
+/// The map also holds the contact's tags, a carrier's id and what a carrier
+/// knows about the caller, so only a summary is research to clear.
+#[test]
+fn only_a_summary_is_research_to_clear() {
+    for (intelligence, clearable) in [
+        (json!(null), false),
+        (json!({}), false),
+        (json!({"tags": ["vip"]}), false),
+        (
+            json!({"tags": ["vip"], "sinchContactId": "01ABC", "callerIntel": {"carrier": "Bell"}}),
+            false,
+        ),
+        (json!({"executiveSummary": " "}), false),
+        (
+            json!({"tags": ["vip"], "executiveSummary": "A builder."}),
+            true,
+        ),
+    ] {
+        let mut model = opened(
+            "agency",
+            contact(SPARSE, json!({"intelligence": intelligence})),
+        );
+        assert_eq!(
+            controls(&model).can_clear_intel,
+            clearable,
+            "{intelligence}"
+        );
+        contacts_event(&mut model, ContactsEvent::AskClearIntel);
+        assert_eq!(screen(&model).confirming.is_some(), clearable);
+    }
 }
 
 /// Clearing research cannot be undone without paying again, so it asks.

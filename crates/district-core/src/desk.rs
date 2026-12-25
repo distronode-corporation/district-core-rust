@@ -18,9 +18,10 @@
 //! Every change is one at a time, and each adopts what the service answers with
 //! rather than what it asked for: a reply moves a ticket to `waiting` unless it
 //! is resolved, and resolving stamps a time that any other state clears, both on
-//! the service. Raising a ticket and replying each carry an idempotency key
-//! minted for that one press, so a request the service received twice lands
-//! once.
+//! the service. Raising a ticket and replying each carry an idempotency key,
+//! kept for the same content until it is known to have landed, so a request the
+//! service received twice lands once, and so does one sent again because its
+//! answer was lost.
 //!
 //! The settings form sends only what changed, from the settings it read: the
 //! service merges field by field, so sending the whole form would write values
@@ -34,8 +35,9 @@ use district_model::{
     DeskTicketResponse, DeskTicketStatus, DeskTicketStatusResponse, DeskTicketSummary,
     DeskTicketsResponse,
 };
-use uuid::Uuid;
+use jiff::Timestamp;
 
+use crate::desk_retry::{DeskRetryKeys, DeskWrite};
 use crate::failure::FailureText;
 use crate::model::{Effect, Slot, Ticket, Tickets};
 use crate::role::Capabilities;
@@ -266,7 +268,8 @@ pub struct DeskTicketScreen {
     pub refresh_failure: Option<FailureText>,
     /// The reply being written. Read only while it is on its way.
     pub reply: String,
-    /// Whether the reply is on its way.
+    /// Whether the reply is on its way, or the ticket is being read to learn
+    /// what became of it.
     pub sending: bool,
     /// Why the last reply failed. What was written stays.
     pub send_failure: Option<FailureText>,
@@ -285,6 +288,14 @@ impl DeskTicketScreen {
         match &self.ticket {
             DeskTicketView::Ready(detail) => Some(detail),
             _ => None,
+        }
+    }
+
+    /// The reply in the box, as it is sent.
+    fn write(&self) -> DeskWrite {
+        DeskWrite::Reply {
+            ticket_id: self.ticket_id.clone(),
+            message: self.reply.trim().to_owned(),
         }
     }
 
@@ -536,6 +547,19 @@ impl SignedIn {
     pub(crate) fn close_desk_ticket(&mut self, tickets: &mut Tickets) {
         tickets.cancel_each(&TICKET_SLOTS);
         self.desk_ticket = None;
+        self.desk_boxes_changed();
+    }
+
+    /// Tells the retry keys what the ticket form and the reply box hold now.
+    fn desk_boxes_changed(&mut self) {
+        let raise = self.desk.compose.as_ref();
+        let reply = self.desk_ticket.as_ref();
+        let boxes: Vec<DeskWrite> = raise
+            .map(|compose| DeskWrite::Raise(compose.form.draft()))
+            .into_iter()
+            .chain(reply.map(DeskTicketScreen::write))
+            .collect();
+        self.desk_retry.boxes_hold(&boxes, Timestamp::now());
     }
 
     /// Reads the settings for the form: on entering it, and at a refresh, which
@@ -573,16 +597,29 @@ impl SignedIn {
             | DeskEvent::EditTicket(_)
             | DeskEvent::SubmitTicket
             | DeskEvent::CancelTicket
-            | DeskEvent::DismissSubmitted => {
-                compose_event(&mut self.desk, event, workspace_id, tickets)
-            }
+            | DeskEvent::DismissSubmitted => compose_event(
+                &mut self.desk,
+                &mut self.desk_retry,
+                event,
+                workspace_id,
+                tickets,
+            ),
             DeskEvent::EditReply(_)
             | DeskEvent::SendReply
             | DeskEvent::SetStatus(_)
             | DeskEvent::DismissTicketFailures => self
                 .desk_ticket
                 .as_mut()
-                .map(|screen| ticket_event(screen, &capabilities, event, workspace_id, tickets))
+                .map(|screen| {
+                    ticket_event(
+                        screen,
+                        &mut self.desk_retry,
+                        &capabilities,
+                        event,
+                        workspace_id,
+                        tickets,
+                    )
+                })
                 .unwrap_or_default(),
             event => match self.desk_settings.as_mut() {
                 Some(DeskSettingsView::Ready(form)) => {
@@ -591,6 +628,7 @@ impl SignedIn {
                 _ => Vec::new(),
             },
         };
+        self.desk_boxes_changed();
         Next::Stay(effects)
     }
 
@@ -715,6 +753,15 @@ impl SignedIn {
         result: Result<DeskTicketCreateResponse, ApiError>,
         tickets: &mut Tickets,
     ) -> Next {
+        match &result {
+            Ok(_) => {
+                self.desk_retry.landed(ticket);
+            }
+            Err(error) => {
+                self.desk_retry.failed(ticket, error);
+                self.desk_boxes_changed();
+            }
+        }
         if !tickets.accept(Slot::DeskCreate, ticket) {
             return stay();
         }
@@ -751,13 +798,38 @@ impl SignedIn {
         if tickets.accept(Slot::DeskTicket, ticket)
             && let Some(screen) = self.desk_ticket.as_mut()
         {
+            // A reply whose outcome this read was to tell is no longer on its way.
+            screen.sending = tickets.awaiting(Slot::DeskReply);
             match (result, &mut screen.ticket) {
                 (Ok(answer), view) => {
+                    // A reply that failed and is in the thread was posted, its
+                    // answer lost: it did not fail, and it is not there to be
+                    // sent again.
+                    let posted = self.desk_retry.settle(
+                        &screen.ticket_id,
+                        &answer.ticket.messages,
+                        screen.reply.trim(),
+                        Timestamp::now(),
+                    );
+                    if posted.latest {
+                        screen.send_failure = None;
+                    }
+                    if posted.after_answered {
+                        // The thread does not say whether the customer was
+                        // emailed, and what shows is an earlier reply's.
+                        screen.last_notified = None;
+                    }
+                    if posted.in_box {
+                        screen.reply.clear();
+                    }
+                    patch_queue(&mut self.desk.queue, &summary(&answer.ticket));
                     *view = DeskTicketView::Ready(Box::new(answer.ticket));
                     screen.refresh_failure = None;
                 }
                 (Err(error), DeskTicketView::Ready(_)) => {
-                    screen.refresh_failure = Some(FailureText::from_api_error(&error));
+                    // The failed reply this read followed already says the same.
+                    screen.refresh_failure = Some(FailureText::from_api_error(&error))
+                        .filter(|failure| screen.send_failure.as_ref() != Some(failure));
                 }
                 (Err(error), view) => {
                     *view = DeskTicketView::Failed(FailureText::from_api_error(&error));
@@ -773,6 +845,20 @@ impl SignedIn {
         result: Result<DeskReplyResponse, ApiError>,
         tickets: &mut Tickets,
     ) -> Next {
+        // Also when the ticket was left meanwhile: the reply is in the thread,
+        // and the same words sent again are another one.
+        let on_screen = self
+            .desk_ticket
+            .as_ref()
+            .is_some_and(|screen| self.desk_retry.is_reply_on(&screen.ticket_id, ticket));
+        let (maybe_posted, overtaken) = match &result {
+            Ok(_) => (true, self.desk_retry.landed(ticket)),
+            Err(error) => {
+                let maybe_posted = self.desk_retry.failed(ticket, error);
+                self.desk_boxes_changed();
+                (maybe_posted, false)
+            }
+        };
         let workspace_id = self.workspace_id();
         if let Some(screen) = self.desk_ticket.as_mut()
             && let DeskTicketView::Ready(detail) = &mut screen.ticket
@@ -782,9 +868,14 @@ impl SignedIn {
             match result {
                 Ok(answer) => {
                     screen.reply.clear();
-                    screen.last_notified = answer.notified;
+                    // A repeat of a reply older than the last one answered says
+                    // nothing about the email of that one, which is what shows.
+                    if !(answer.deduplicated && overtaken) {
+                        screen.last_notified = answer.notified;
+                        self.desk_retry.answered(answer.message.as_ref());
+                    }
                     match answer.ticket {
-                        Some(moved) => {
+                        Some(moved) if !answer.deduplicated => {
                             patch_queue(&mut self.desk.queue, &moved);
                             adopt(detail, moved);
                             if let Some(message) = answer.message
@@ -793,16 +884,36 @@ impl SignedIn {
                                 detail.messages.push(message);
                             }
                         }
-                        // A repeat the service can no longer describe: the reply
-                        // landed, and reading the ticket again is the only way to
-                        // show it as it is.
-                        None => {
+                        // A repeat: the reply landed, and its answer is the first
+                        // one's, whose status may have changed since, or none the
+                        // service can still give. Reading the ticket again is the
+                        // only way to show it as it is. Nothing is sent before that
+                        // read answers: it would be older than what was sent.
+                        _ => {
+                            screen.sending = true;
                             return Next::Stay(vec![read_ticket(screen, workspace_id, tickets)]);
                         }
                     }
                 }
-                Err(error) => screen.send_failure = Some(FailureText::from_api_error(&error)),
+                Err(error) => {
+                    screen.send_failure = Some(FailureText::from_api_error(&error));
+                    // It may have been posted all the same; the thread tells, and
+                    // until then nothing is sent, as above.
+                    if maybe_posted {
+                        screen.sending = true;
+                        return Next::Stay(vec![read_ticket(screen, workspace_id, tickets)]);
+                    }
+                }
             }
+            return Next::Stay(read_ticket_anew(screen, workspace_id, tickets));
+        }
+        // The ticket was closed and opened again meanwhile: what it shows may be
+        // from before the reply.
+        if on_screen
+            && maybe_posted
+            && let Some(screen) = self.desk_ticket.as_ref()
+        {
+            return Next::Stay(vec![read_ticket(screen, workspace_id, tickets)]);
         }
         stay()
     }
@@ -813,6 +924,7 @@ impl SignedIn {
         result: Result<DeskTicketStatusResponse, ApiError>,
         tickets: &mut Tickets,
     ) -> Next {
+        let workspace_id = self.workspace_id();
         if let Some(screen) = self.desk_ticket.as_mut()
             && let DeskTicketView::Ready(detail) = &mut screen.ticket
             && tickets.accept(Slot::DeskStatus, ticket)
@@ -825,6 +937,7 @@ impl SignedIn {
                 }
                 Err(error) => screen.status_failure = Some(FailureText::from_api_error(&error)),
             }
+            return Next::Stay(read_ticket_anew(screen, workspace_id, tickets));
         }
         stay()
     }
@@ -870,6 +983,7 @@ fn turn_on(desk: &mut DeskScreen, workspace_id: String, tickets: &mut Tickets) -
 
 fn compose_event(
     desk: &mut DeskScreen,
+    retry: &mut DeskRetryKeys,
     event: DeskEvent,
     workspace_id: String,
     tickets: &mut Tickets,
@@ -885,13 +999,18 @@ fn compose_event(
         {
             compose.submitting = true;
             compose.failure = None;
+            let ticket = tickets.issue(Slot::DeskCreate);
+            let draft = compose.form.draft();
             return vec![Effect::CreateDeskTicket {
-                ticket: tickets.issue(Slot::DeskCreate),
+                ticket,
                 workspace_id,
-                draft: compose.form.draft(),
-                // One per press: a second, different ticket must never be
-                // swallowed as a repeat of the first.
-                idempotency_key: Uuid::new_v4().to_string(),
+                idempotency_key: retry.key(
+                    DeskWrite::Raise(draft.clone()),
+                    ticket,
+                    &[],
+                    Timestamp::now(),
+                ),
+                draft,
             }];
         }
         // Not while the ticket is on its way: its answer belongs to the form.
@@ -904,6 +1023,7 @@ fn compose_event(
 
 fn ticket_event(
     screen: &mut DeskTicketScreen,
+    retry: &mut DeskRetryKeys,
     capabilities: &Capabilities,
     event: DeskEvent,
     workspace_id: String,
@@ -915,12 +1035,19 @@ fn ticket_event(
         DeskEvent::SendReply if controls.can_reply => {
             screen.sending = true;
             screen.send_failure = None;
+            let ticket = tickets.issue(Slot::DeskReply);
+            let ticket_id = screen.ticket_id.clone();
+            let message = screen.reply.trim().to_owned();
+            let write = screen.write();
+            let thread = screen
+                .detail()
+                .map_or(&[][..], |detail| detail.messages.as_slice());
             return vec![Effect::ReplyToDeskTicket {
-                ticket: tickets.issue(Slot::DeskReply),
+                ticket,
                 workspace_id,
-                ticket_id: screen.ticket_id.clone(),
-                message: screen.reply.trim().to_owned(),
-                idempotency_key: Uuid::new_v4().to_string(),
+                ticket_id,
+                message,
+                idempotency_key: retry.key(write, ticket, thread, Timestamp::now()),
             }];
         }
         DeskEvent::SetStatus(status)
@@ -1018,7 +1145,19 @@ fn read_ticket(screen: &DeskTicketScreen, workspace_id: String, tickets: &mut Ti
     }
 }
 
-/// Takes the ticket as the service now has it, keeping the thread already read.
+/// The read of `screen`'s ticket again, if one is on its way after a write was
+/// answered: that one may be from before the write, and would undo it on screen.
+fn read_ticket_anew(
+    screen: &DeskTicketScreen,
+    workspace_id: String,
+    tickets: &mut Tickets,
+) -> Vec<Effect> {
+    if !tickets.awaiting(Slot::DeskTicket) {
+        return Vec::new();
+    }
+    vec![read_ticket(screen, workspace_id, tickets)]
+}
+
 /// The queue's row for a ticket the service just answered about, brought up to
 /// date with that answer, so the list and the open ticket agree (a reply moves a
 /// ticket to `waiting`) without reading the whole queue again. A queue not read,
@@ -1031,6 +1170,27 @@ fn patch_queue(queue: &mut DeskQueue, ticket: &DeskTicketSummary) {
     }
 }
 
+/// The queue's row for a ticket that was read.
+fn summary(detail: &DeskTicketDetail) -> DeskTicketSummary {
+    DeskTicketSummary {
+        id: detail.id.clone(),
+        reference: detail.reference,
+        display_reference: detail.display_reference.clone(),
+        subject: detail.subject.clone(),
+        status: detail.status.clone(),
+        source: detail.source.clone(),
+        contact_id: detail.contact_id.clone(),
+        requester_name: detail.requester_name.clone(),
+        requester_email: detail.requester_email.clone(),
+        requester_phone: detail.requester_phone.clone(),
+        created_at: detail.created_at.clone(),
+        updated_at: detail.updated_at.clone(),
+        resolved_at: detail.resolved_at.clone(),
+        message_count: detail.message_count,
+    }
+}
+
+/// Takes the ticket as the service now has it, keeping the thread already read.
 fn adopt(detail: &mut DeskTicketDetail, ticket: DeskTicketSummary) {
     let messages = std::mem::take(&mut detail.messages);
     *detail = DeskTicketDetail {

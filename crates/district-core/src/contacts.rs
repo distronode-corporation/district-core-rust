@@ -23,9 +23,10 @@ use std::time::Duration;
 use district_api::ApiError;
 use district_model::{
     BlockedContact, BlockedContactsResponse, Contact, ContactBlockResponse, ContactDetailResponse,
-    ContactListResponse, ContactMutationResponse, CreateContactRequest, PhoneIntel,
+    ContactListResponse, ContactMutationResponse, CreateContactRequest, DGI_PENDING, PhoneIntel,
     UNKNOWN_CALLER_NAME, UpdateContactRequest,
 };
+use serde_json::{Map, Value};
 
 use crate::dialer::format_phone_number;
 use crate::failure::FailureText;
@@ -215,16 +216,28 @@ impl ContactForm {
         }
     }
 
-    /// The change to `contact`. The service replaces every field whether or not
-    /// it is sent, so the change starts from everything the contact holds and
-    /// changes only what this form does.
-    fn update_request(&self, contact: &Contact) -> UpdateContactRequest {
-        UpdateContactRequest {
-            name: Some(self.name.trim().to_owned()),
-            phone_number: non_blank(&self.phone_number),
-            email: non_blank(&self.email),
-            ..UpdateContactRequest::from_contact(contact)
-        }
+    /// The change to the contact `contact_id` whose form opened as `held`, or
+    /// `None` when nothing in it was changed. The service leaves a field that
+    /// is not sent as it is, so only what the form changed goes out, and an
+    /// emptied field goes out empty, which clears it.
+    fn update_request(&self, held: &Self, contact_id: &str) -> Option<UpdateContactRequest> {
+        let changed = |typed: &str, held: &str| {
+            let typed = typed.trim();
+            (typed != held.trim()).then(|| typed.to_owned())
+        };
+        let change = UpdateContactRequest {
+            contact_id: contact_id.to_owned(),
+            name: changed(&self.name, &held.name),
+            phone_number: changed(&self.phone_number, &held.phone_number),
+            email: changed(&self.email, &held.email),
+            linkedin: None,
+            context_summary: None,
+            budget: None,
+            timeline: None,
+            website: None,
+        };
+        (change.name.is_some() || change.phone_number.is_some() || change.email.is_some())
+            .then_some(change)
     }
 }
 
@@ -312,7 +325,7 @@ impl ContactDetailScreen {
             // included: clearing is how a failed run's error goes away.
             can_clear_intel: member
                 && contact.is_some_and(|contact| {
-                    contact.intelligence.is_some()
+                    contact.intelligence.as_ref().is_some_and(has_research)
                         || contact.company.is_some()
                         || contact.dgi_status.is_some()
                 }),
@@ -320,6 +333,16 @@ impl ContactDetailScreen {
             blocked: self.blocked.unwrap_or(false),
         }
     }
+}
+
+/// Whether the map holds a dossier: its summary is there. It also holds what is
+/// no research, for a contact never researched and for one whose research was
+/// cleared: tags, a carrier's id, and what a carrier knows about the caller.
+fn has_research(intelligence: &Map<String, Value>) -> bool {
+    intelligence
+        .get("executiveSummary")
+        .and_then(Value::as_str)
+        .is_some_and(|summary| !summary.trim().is_empty())
 }
 
 /// What the contact screen may offer now.
@@ -656,7 +679,16 @@ impl SignedIn {
             event => self
                 .contact
                 .as_mut()
-                .map(|screen| detail_event(screen, &capabilities, event, workspace_id, tickets))
+                .map(|screen| {
+                    detail_event(
+                        screen,
+                        &mut self.contact_edited_from,
+                        &capabilities,
+                        event,
+                        workspace_id,
+                        tickets,
+                    )
+                })
                 .unwrap_or_default(),
         };
         Next::Stay(effects)
@@ -772,6 +804,8 @@ impl SignedIn {
     pub(crate) fn close_contact(&mut self, tickets: &mut Tickets) {
         tickets.cancel_each(&CONTACT_SLOTS);
         self.contact = None;
+        self.research_queued = false;
+        self.contact_read_failure = None;
     }
 
     pub(crate) fn contact_loaded(
@@ -794,14 +828,16 @@ impl SignedIn {
                 }),
                 None => Err(FailureText::unexpected()),
             });
-        let researching = self
-            .contact
-            .as_mut()
-            .is_some_and(|screen| contact_read(screen, result, &mut self.contacts));
+        let queued = std::mem::take(&mut self.research_queued);
+        let researching = self.contact.as_mut().is_some_and(|screen| {
+            let failure = &mut self.contact_read_failure;
+            contact_read(screen, result, queued, failure, &mut self.contacts)
+        });
         // The only way a finished dossier reaches the screen: the service
         // answers "queued" at once and does the work later, with nothing to say
         // when it is done. A failed read stops the poll rather than retry a
-        // dead session every few seconds.
+        // dead session every few seconds, except the one right after the run
+        // was queued: the poll has not started yet, so it starts here.
         if researching && !tickets.awaiting(Slot::ContactPoll) {
             return Next::Stay(vec![Effect::Wait {
                 ticket: tickets.issue(Slot::ContactPoll),
@@ -839,6 +875,13 @@ impl SignedIn {
         result: Result<ContactWritten, ApiError>,
         tickets: &mut Tickets,
     ) -> Vec<Effect> {
+        // Another change leaves the queued run as it is, so the read after the
+        // run still knows of it. Only clearing the research takes it back.
+        match &result {
+            Ok(ContactWritten::Enriched) => self.research_queued = true,
+            Ok(ContactWritten::IntelCleared) => self.research_queued = false,
+            _ => {}
+        }
         match self.contact.as_mut().map(|screen| settle(screen, result)) {
             Some(Settled::Deleted(contact_id)) => {
                 self.contacts.remove_row(&contact_id);
@@ -849,7 +892,11 @@ impl SignedIn {
                 Vec::new()
             }
             Some(Settled::ReadBack) => self.poll_contact(tickets),
-            Some(Settled::Failed) | None => Vec::new(),
+            Some(Settled::Failed) | None => {
+                // What shows is the change's failure now, not a read's.
+                self.contact_read_failure = None;
+                Vec::new()
+            }
         }
     }
 
@@ -895,6 +942,8 @@ impl SignedIn {
 fn contact_read(
     screen: &mut ContactDetailScreen,
     result: Result<ContactDetails, FailureText>,
+    queued: bool,
+    read_failure: &mut Option<FailureText>,
     contacts: &mut ContactsScreen,
 ) -> bool {
     match (result, &mut screen.contact) {
@@ -902,11 +951,22 @@ fn contact_read(
             let researching = details.contact.dgi_in_progress();
             contacts.replace_row(&details.contact);
             *view = ContactView::Ready(Box::new(details));
+            // The last read's failure is over; a change's stays.
+            if let Some(failure) = read_failure.take()
+                && screen.failure.as_ref() == Some(&failure)
+            {
+                screen.failure = None;
+            }
             researching
         }
         (Err(failure), ContactView::Ready(_)) => {
-            screen.failure = Some(failure);
-            false
+            // A change's failure is said until it is dismissed: this one is
+            // over with the next read that works, and would take it along.
+            if screen.failure.is_none() || screen.failure == *read_failure {
+                *read_failure = Some(failure.clone());
+                screen.failure = Some(failure);
+            }
+            queued
         }
         (Err(failure), view) => {
             *view = ContactView::Failed(failure);
@@ -941,8 +1001,17 @@ fn settle(screen: &mut ContactDetailScreen, result: Result<ContactWritten, ApiEr
             Settled::Blocked(answer)
         }
         // Read back rather than patched here: the service may have changed what
-        // it was sent (a number normalised, research queued).
-        (Ok(_), _) => {
+        // it was sent (a number normalised).
+        (Ok(written), _) => {
+            // The service has queued the run, so this is no guess. Without it, a
+            // read back that fails would leave "Run research" on offer, and one
+            // more press would pay for a second run.
+            if written == ContactWritten::Enriched
+                && let ContactView::Ready(details) = &mut screen.contact
+            {
+                details.contact.dgi_status = Some(DGI_PENDING.to_owned());
+                details.contact.dgi_error = None;
+            }
             screen.editing = None;
             Settled::ReadBack
         }
@@ -1030,6 +1099,7 @@ fn blocked_event(
 
 fn detail_event(
     screen: &mut ContactDetailScreen,
+    edited_from: &mut ContactForm,
     capabilities: &Capabilities,
     event: ContactsEvent,
     workspace_id: String,
@@ -1041,12 +1111,13 @@ fn detail_event(
             screen.editing = screen
                 .details()
                 .map(|details| ContactForm::from_contact(&details.contact));
+            *edited_from = screen.editing.clone().unwrap_or_default();
         }
         ContactsEvent::Edit(form) if screen.editing.is_some() && screen.saving.is_none() => {
             screen.editing = Some(form);
         }
         ContactsEvent::SaveEdit if controls.can_edit => {
-            return save_edit(screen, workspace_id, tickets);
+            return save_edit(screen, edited_from, workspace_id, tickets);
         }
         ContactsEvent::CancelEdit if screen.saving.is_none() => screen.editing = None,
         ContactsEvent::AskDelete if controls.can_delete => {
@@ -1100,14 +1171,12 @@ fn detail_event(
 /// Saves the edit, when there is a valid one that changes something.
 fn save_edit(
     screen: &mut ContactDetailScreen,
+    edited_from: &ContactForm,
     workspace_id: String,
     tickets: &mut Tickets,
 ) -> Vec<Effect> {
-    let change = match (&screen.editing, screen.details()) {
-        (Some(form), Some(details)) if form.can_submit() => {
-            let change = form.update_request(&details.contact);
-            (change != UpdateContactRequest::from_contact(&details.contact)).then_some(change)
-        }
+    let change = match &screen.editing {
+        Some(form) if form.can_submit() => form.update_request(edited_from, &screen.contact_id),
         _ => return Vec::new(),
     };
     match change {
