@@ -115,10 +115,7 @@ impl Contact {
     /// The LinkedIn handle from [`social_handles`](Self::social_handles), or
     /// `None` when there is none or it is not a non-blank string.
     ///
-    /// Needed to edit a contact: the update route replaces the whole
-    /// `socialHandles` value with the one handle it is sent, so an edit that
-    /// did not send this back would delete it. [`UpdateContactRequest::from_contact`]
-    /// does.
+    /// The one handle [`UpdateContactRequest::linkedin`] changes.
     pub fn linkedin_handle(&self) -> Option<&str> {
         self.social_handles
             .as_ref()
@@ -227,10 +224,9 @@ pub struct CreateContactRequest {
 
 /// The body of `PATCH /api/district/contacts/update`, less the workspace.
 ///
-/// Despite the method, the service replaces every field below whether or not it
-/// is sent: a field left out is cleared (the name becomes `Unknown`). Start from
-/// the loaded contact with [`from_contact`](Self::from_contact) and change what
-/// the user changed.
+/// The service changes the fields that are sent and leaves the others as they
+/// are. An empty text clears its field (the name becomes `Unknown`), so send one
+/// where the user emptied a field: `None` leaves the old value in place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateContactRequest {
@@ -245,8 +241,7 @@ pub struct UpdateContactRequest {
     /// The email address.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
-    /// The LinkedIn handle alone. The service stores it as the contact's whole
-    /// [`social_handles`](Contact::social_handles), dropping any other platform.
+    /// The LinkedIn handle alone. The contact's handles on other platforms stay.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub linkedin: Option<String>,
     /// The contact's [`latest_context_summary`](Contact::latest_context_summary),
@@ -265,7 +260,9 @@ pub struct UpdateContactRequest {
 }
 
 impl UpdateContactRequest {
-    /// A change that keeps everything `contact` holds, to be edited from there.
+    /// Everything `contact` holds, to be edited from there. ⚠️ Sent whole, it
+    /// writes back values that may have changed since `contact` was read; an edit
+    /// of a few fields sends those alone.
     pub fn from_contact(contact: &Contact) -> Self {
         Self {
             contact_id: contact.id.clone(),

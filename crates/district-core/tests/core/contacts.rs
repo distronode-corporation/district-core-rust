@@ -579,10 +579,10 @@ fn a_contact_that_cannot_be_read_says_why() {
     assert!(failure.message.contains("does not understand"));
 }
 
-/// The service replaces every field, so the change starts from the contact as
-/// read and changes only what the form does.
+/// The service leaves a field that is not sent as it is, so an edit sends what
+/// the form changed and nothing else.
 #[test]
-fn an_edit_sends_the_whole_contact_with_what_changed() {
+fn an_edit_sends_only_what_changed() {
     let ada = contact(ADA, json!({}));
     let mut model = opened("agency", ada.clone());
     contacts_event(&mut model, ContactsEvent::StartEdit);
@@ -615,11 +615,11 @@ fn an_edit_sends_the_whole_contact_with_what_changed() {
         *change,
         UpdateContactRequest {
             name: Some("Ada Lovelace".to_owned()),
-            phone_number: None,
-            ..UpdateContactRequest::from_contact(&ada)
-        }
+            phone_number: Some(String::new()),
+            ..unchanged(ADA)
+        },
+        "an emptied field is sent empty: left out, the old value would stay"
     );
-    assert_eq!(change.linkedin.as_deref(), Some("ada-l"), "kept");
     assert_eq!(screen(&model).saving, Some(ContactAction::Save));
     assert_eq!(controls(&model), ContactControls::default());
     // One change at a time, and the form stays while it is on its way.
@@ -651,6 +651,67 @@ fn an_edit_sends_the_whole_contact_with_what_changed() {
     });
     assert_eq!(read(&model).name, "Ada Lovelace");
     assert_eq!(rows(&model).contacts[0], renamed);
+}
+
+/// A change to the contact `id` that changes nothing.
+fn unchanged(id: &str) -> UpdateContactRequest {
+    UpdateContactRequest {
+        contact_id: id.to_owned(),
+        name: None,
+        phone_number: None,
+        email: None,
+        linkedin: None,
+        context_summary: None,
+        budget: None,
+        timeline: None,
+        website: None,
+    }
+}
+
+/// Either way to reach a contact can be removed or added, and white space
+/// around a value is no change.
+#[test]
+fn an_edit_can_remove_an_address_and_add_a_number() {
+    let form = |name: &str, phone_number: &str, email: &str| ContactForm {
+        name: name.to_owned(),
+        phone_number: phone_number.to_owned(),
+        email: email.to_owned(),
+    };
+    let cases = [
+        (
+            json!({}),
+            form("Ada", "+12125550142", " "),
+            Some(UpdateContactRequest {
+                email: Some(String::new()),
+                ..unchanged(ADA)
+            }),
+        ),
+        (
+            json!({"phoneNumber": null}),
+            form("Ada", " +12125550142 ", "ada@example.com"),
+            Some(UpdateContactRequest {
+                phone_number: Some("+12125550142".to_owned()),
+                ..unchanged(ADA)
+            }),
+        ),
+        (
+            json!({"phoneNumber": null}),
+            form(" Ada ", " ", " ada@example.com "),
+            None,
+        ),
+    ];
+    for (held, form, expected) in cases {
+        let mut model = opened("agency", contact(ADA, held));
+        contacts_event(&mut model, ContactsEvent::StartEdit);
+        contacts_event(&mut model, ContactsEvent::Edit(form));
+        let effects = contacts_event(&mut model, ContactsEvent::SaveEdit);
+        let Some(expected) = expected else {
+            assert!(effects.is_empty(), "{effects:?}");
+            assert_eq!(screen(&model).editing, None);
+            continue;
+        };
+        assert_eq!(write(&effects).1, ContactWrite::Update(Box::new(expected)));
+    }
 }
 
 #[test]

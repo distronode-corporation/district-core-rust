@@ -216,16 +216,28 @@ impl ContactForm {
         }
     }
 
-    /// The change to `contact`. The service replaces every field whether or not
-    /// it is sent, so the change starts from everything the contact holds and
-    /// changes only what this form does.
-    fn update_request(&self, contact: &Contact) -> UpdateContactRequest {
-        UpdateContactRequest {
-            name: Some(self.name.trim().to_owned()),
-            phone_number: non_blank(&self.phone_number),
-            email: non_blank(&self.email),
-            ..UpdateContactRequest::from_contact(contact)
-        }
+    /// The change to `contact`, or `None` when the form changes nothing. The
+    /// service leaves a field that is not sent as it is, so only what the form
+    /// changed goes out, and an emptied field goes out empty, which clears it.
+    fn update_request(&self, contact: &Contact) -> Option<UpdateContactRequest> {
+        let held = Self::from_contact(contact);
+        let changed = |typed: &str, held: &str| {
+            let typed = typed.trim();
+            (typed != held.trim()).then(|| typed.to_owned())
+        };
+        let change = UpdateContactRequest {
+            contact_id: contact.id.clone(),
+            name: changed(&self.name, &held.name),
+            phone_number: changed(&self.phone_number, &held.phone_number),
+            email: changed(&self.email, &held.email),
+            linkedin: None,
+            context_summary: None,
+            budget: None,
+            timeline: None,
+            website: None,
+        };
+        (change.name.is_some() || change.phone_number.is_some() || change.email.is_some())
+            .then_some(change)
     }
 }
 
@@ -1131,10 +1143,7 @@ fn save_edit(
     tickets: &mut Tickets,
 ) -> Vec<Effect> {
     let change = match (&screen.editing, screen.details()) {
-        (Some(form), Some(details)) if form.can_submit() => {
-            let change = form.update_request(&details.contact);
-            (change != UpdateContactRequest::from_contact(&details.contact)).then_some(change)
-        }
+        (Some(form), Some(details)) if form.can_submit() => form.update_request(&details.contact),
         _ => return Vec::new(),
     };
     match change {

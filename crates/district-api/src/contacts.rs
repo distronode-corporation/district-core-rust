@@ -101,8 +101,8 @@ impl<S: TokenSource> ApiClient<S> {
         Ok(created)
     }
 
-    /// Changes a contact. The service replaces every field, sent or not: build
-    /// `change` with [`UpdateContactRequest::from_contact`].
+    /// Changes a contact: the fields `change` holds. The others stay as they
+    /// are, and an empty text clears its field.
     pub async fn update_contact(
         &self,
         workspace_id: &str,
