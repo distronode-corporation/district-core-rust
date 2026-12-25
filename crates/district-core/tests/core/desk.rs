@@ -1350,6 +1350,37 @@ fn a_lost_reply_found_in_the_thread_is_sent() {
     assert_eq!(screen.send_failure, None);
 }
 
+/// An older reply found late says nothing about the email of the one answered
+/// since; one sent after that answer does.
+#[test]
+fn an_older_reply_found_late_keeps_what_is_known_of_the_newer_one() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, _) = send_reply(&mut model, "Thanks");
+    reply_lost(&mut model, ticket, Err(server_error()));
+    let (ticket, _) = send_reply(&mut model, "Moved to Tuesday.");
+    reply_landed(&mut model, ticket);
+    let find = |model: &mut Model, id: &str, body: &str| {
+        let ticket = last_ticket(&model.update(Event::Refresh));
+        model.update(Event::DeskTicketLoaded {
+            ticket,
+            result: Ok(thread_with(id, body)),
+        });
+        ticket_screen(model).last_notified
+    };
+    assert_eq!(find(&mut model, "m-new", "Thanks"), Some(true));
+
+    let (ticket, _) = send_reply(&mut model, "See you");
+    reply_lost(&mut model, ticket, Err(server_error()));
+    // Refused, so the reply before it is the last one that may be there.
+    let (ticket, _) = send_reply(&mut model, "Bye");
+    model.update(Event::DeskReplied {
+        ticket,
+        result: Err(refusal("Too many replies")),
+    });
+    assert_eq!(find(&mut model, "m-newer", "See you"), None);
+    assert!(ticket_screen(&model).send_failure.is_some());
+}
+
 /// Until the thread is read after a lost answer nothing more is sent: the read
 /// would be older than it, and take it off the screen.
 #[test]

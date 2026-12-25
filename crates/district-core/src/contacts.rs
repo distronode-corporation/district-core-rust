@@ -882,8 +882,6 @@ impl SignedIn {
             Ok(ContactWritten::IntelCleared) => self.research_queued = false,
             _ => {}
         }
-        // Whatever failed from here on is the change's to say.
-        self.contact_read_failure = None;
         match self.contact.as_mut().map(|screen| settle(screen, result)) {
             Some(Settled::Deleted(contact_id)) => {
                 self.contacts.remove_row(&contact_id);
@@ -894,7 +892,11 @@ impl SignedIn {
                 Vec::new()
             }
             Some(Settled::ReadBack) => self.poll_contact(tickets),
-            Some(Settled::Failed) | None => Vec::new(),
+            Some(Settled::Failed) | None => {
+                // What shows is the change's failure now, not a read's.
+                self.contact_read_failure = None;
+                Vec::new()
+            }
         }
     }
 
@@ -958,8 +960,12 @@ fn contact_read(
             researching
         }
         (Err(failure), ContactView::Ready(_)) => {
-            *read_failure = Some(failure.clone());
-            screen.failure = Some(failure);
+            // A change's failure is said until it is dismissed: this one is
+            // over with the next read that works, and would take it along.
+            if screen.failure.is_none() || screen.failure == *read_failure {
+                *read_failure = Some(failure.clone());
+                screen.failure = Some(failure);
+            }
             queued
         }
         (Err(failure), view) => {

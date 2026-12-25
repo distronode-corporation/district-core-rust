@@ -811,6 +811,8 @@ impl SignedIn {
                     );
                     if posted.latest {
                         screen.send_failure = None;
+                    }
+                    if posted.after_answered {
                         // The thread does not say whether the customer was
                         // emailed, and what shows is an earlier reply's.
                         screen.last_notified = None;

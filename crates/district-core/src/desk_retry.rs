@@ -55,6 +55,16 @@ pub(crate) enum DeskWrite {
     },
 }
 
+impl DeskWrite {
+    /// Whether both are replies on one ticket.
+    fn same_ticket(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Reply { ticket_id: one, .. }, Self::Reply { ticket_id: two, .. }) if one == two
+        )
+    }
+}
+
 /// A write sent, and not known to have landed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Unconfirmed {
@@ -72,6 +82,8 @@ struct Unconfirmed {
     first_sent: Timestamp,
     /// The messages the ticket had at the first attempt.
     seen: HashSet<String>,
+    /// Whether a reply sent on the same ticket after the latest attempt landed.
+    overtaken: bool,
 }
 
 /// Which failed replies the thread shows.
@@ -81,6 +93,9 @@ pub(crate) struct Posted {
     pub(crate) latest: bool,
     /// The one still in the box.
     pub(crate) in_box: bool,
+    /// One sent after every reply that was answered, so what is known of the
+    /// last answer is not about it.
+    pub(crate) after_answered: bool,
 }
 
 /// Whether a write that failed with `error` may have been posted all the same:
@@ -151,6 +166,7 @@ impl DeskRetryKeys {
                 attempt,
                 sending: true,
                 left: None,
+                overtaken: false,
                 ..held
             },
             None => Unconfirmed {
@@ -162,6 +178,7 @@ impl DeskRetryKeys {
                 left: None,
                 first_sent: now,
                 seen: thread.iter().map(|message| message.id.clone()).collect(),
+                overtaken: false,
             },
         };
         let key = sent.key.clone();
@@ -223,6 +240,7 @@ impl DeskRetryKeys {
             // The writes are in the order sent, so the last one here decides.
             posted.latest = landed;
             posted.in_box |= landed && message == reply && held.is_kept(now);
+            posted.after_answered |= landed && !held.overtaken;
             !landed
         });
         posted
@@ -232,7 +250,12 @@ impl DeskRetryKeys {
     /// An earlier attempt landing changes nothing: the latest is still on its
     /// way with the same key, and its answer can yet be lost.
     pub(crate) fn landed(&mut self, attempt: Ticket) {
-        self.0.retain(|held| held.attempt != attempt);
+        if let Some(at) = self.0.iter().position(|held| held.attempt == attempt) {
+            let landed = self.0.remove(at).write;
+            for earlier in &mut self.0[..at] {
+                earlier.overtaken |= earlier.write.same_ticket(&landed);
+            }
+        }
     }
 }
 

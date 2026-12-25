@@ -1110,6 +1110,51 @@ fn a_read_that_works_keeps_the_failure_of_a_change() {
     assert!(screen(&model).failure.is_some());
 }
 
+/// A read that failed while a change was on its way is over with the next one
+/// that works, though the change went through in between.
+#[test]
+fn a_failed_read_during_a_change_is_over_with_the_next_read() {
+    let mut model = opened("agency", contact(SPARSE, json!({})));
+    let read_again = last_ticket(&model.update(Event::Refresh));
+    let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+    model.update(Event::ContactLoaded {
+        ticket: read_again,
+        result: Err(server_error()),
+    });
+    assert!(screen(&model).failure.is_some());
+    let reread = last_ticket(&model.update(Event::ContactWritten {
+        ticket: queued,
+        result: Ok(ContactWritten::Enriched),
+    }));
+    model.update(Event::ContactLoaded {
+        ticket: reread,
+        result: Ok(detail_of(contact(SPARSE, json!({"dgiStatus": "complete"})))),
+    });
+    assert_eq!(screen(&model).failure, None);
+}
+
+/// A failed read does not take the place of why a change failed, so the next
+/// read that works does not take it off the screen.
+#[test]
+fn a_failed_read_leaves_the_failure_of_a_change() {
+    let mut model = opened("agency", contact(SPARSE, json!({})));
+    let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+    model.update(Event::ContactWritten {
+        ticket: queued,
+        result: Err(refusal("Research is off")),
+    });
+    let refused = screen(&model).failure.clone();
+    assert!(refused.is_some());
+    for result in [
+        Err(server_error()),
+        Ok(detail_of(contact(SPARSE, json!({})))),
+    ] {
+        let ticket = last_ticket(&model.update(Event::Refresh));
+        model.update(Event::ContactLoaded { ticket, result });
+        assert_eq!(screen(&model).failure, refused);
+    }
+}
+
 #[test]
 fn a_research_run_the_service_refuses_says_why() {
     let mut model = opened("agency", contact(SPARSE, json!({"dgiStatus": "failed"})));
