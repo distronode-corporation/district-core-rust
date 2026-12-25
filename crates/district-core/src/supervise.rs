@@ -76,6 +76,7 @@ use district_model::{
 
 use crate::calls::CallView;
 use crate::failure::FailureText;
+use crate::live_calls::IN_PROGRESS;
 use crate::media::{DisconnectReason, MediaCredential, MediaEvent, MediaOwner, MediaSession};
 use crate::model::{Effect, Slot, Ticket, Tickets};
 use crate::signed_in::{Next, SignedIn, stay};
@@ -83,9 +84,6 @@ use crate::text::{l, s};
 
 /// How many of the call's lines a session keeps, the newest.
 pub const SUPERVISE_LINES: usize = 300;
-
-/// The status of a call that is under way, the only one supervised.
-const IN_PROGRESS: &str = "in-progress";
 
 /// The refusal code of a call that is not in progress any more, or whose
 /// room has gone.

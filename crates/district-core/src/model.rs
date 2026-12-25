@@ -3035,6 +3035,7 @@ pub(crate) enum Slot {
     ComposeLookup,
     CallLog,
     CallLogMore,
+    LiveCalls,
     CallDetail,
     Transcript,
     SuperviseListen,
@@ -3183,7 +3184,7 @@ const SLOTS: usize = Slot::RingDeadline as usize + 1;
 /// forgotten with the sections. The draft write is not among them: a reply
 /// saved as the workspace closes still lands, and the writes waiting behind it
 /// go after it.
-pub(crate) const WORKSPACE_SLOTS: [Slot; 76] = [
+pub(crate) const WORKSPACE_SLOTS: [Slot; 77] = [
     Slot::Unread,
     Slot::Conversations,
     Slot::DraftKeys,
@@ -3206,6 +3207,7 @@ pub(crate) const WORKSPACE_SLOTS: [Slot; 76] = [
     Slot::MessageLookup,
     Slot::CallLog,
     Slot::CallLogMore,
+    Slot::LiveCalls,
     Slot::CallDetail,
     Slot::Transcript,
     Slot::SuperviseListen,

@@ -73,6 +73,15 @@ impl CallRows {
             },
         }
     }
+
+    /// Puts the fresh copies in `page` in place of the calls held.
+    pub(crate) fn take_fresh(&mut self, page: &[CallSummary]) {
+        for held in &mut self.calls {
+            if let Some(fresh) = page.iter().find(|fresh| fresh.id == held.id) {
+                held.clone_from(fresh);
+            }
+        }
+    }
 }
 
 /// A call row's length. English is the service's own `duration` text
@@ -217,11 +226,20 @@ impl SignedIn {
         tickets: &mut Tickets,
     ) -> Next {
         if tickets.accept(Slot::CallLog, ticket) {
+            let mut effects = match &result {
+                Ok(page) => self.live_calls_newest(page, CALL_PAGE_SIZE, tickets),
+                Err(_) => Vec::new(),
+            };
             first_page_loaded(&mut self.calls, result, tickets);
             if tickets.take_again(Slot::CallLog) {
-                return Next::Stay(self.reload_call_log(tickets));
+                effects.extend(self.reload_call_log(tickets));
             }
-        } else if tickets.accept(Slot::CallLogMore, ticket)
+            return Next::Stay(effects);
+        }
+        if tickets.accept(Slot::LiveCalls, ticket) {
+            return Next::Stay(self.live_calls_loaded(result, tickets));
+        }
+        if tickets.accept(Slot::CallLogMore, ticket)
             && let CallLog::Ready(rows) = &mut self.calls
         {
             more_loaded(rows, result);

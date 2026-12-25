@@ -40,6 +40,7 @@ use crate::failure::FailureText;
 use crate::hq::HqScreen;
 use crate::inbox::{ConversationList, InboxScreen};
 use crate::live::{LiveState, NotificationTarget};
+use crate::live_calls::LiveCalls;
 use crate::marketplace::MarketplaceScreen;
 use crate::media::MediaSession;
 use crate::model::{Effect, Slot, Ticket, Tickets, WORKSPACE_SLOTS};
@@ -97,6 +98,8 @@ pub struct SignedIn {
     pub thread: Option<ThreadScreen>,
     /// The call log.
     pub calls: CallLog,
+    /// The calls in progress. See [`SignedIn::live_calls`].
+    pub(crate) live_calls: LiveCalls,
     /// The open call, while [`Route::CallDetail`] shows.
     pub call: Option<CallDetailScreen>,
     /// The contacts list and the form that adds one.
@@ -254,6 +257,7 @@ impl SignedIn {
             inbox: InboxScreen::default(),
             thread: None,
             calls: CallLog::default(),
+            live_calls: LiveCalls::default(),
             call: None,
             contacts: ContactsScreen::default(),
             contact: None,
@@ -586,6 +590,7 @@ impl SignedIn {
         self.inbox = InboxScreen::default();
         self.owners_answered.clear();
         self.calls = CallLog::default();
+        self.live_calls = LiveCalls::default();
         self.call = None;
         self.contacts = ContactsScreen::default();
         self.contact = None;

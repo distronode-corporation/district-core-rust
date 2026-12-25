@@ -10,7 +10,12 @@ use district_core::{
     CALL_PAGE_SIZE, CallDetailScreen, CallLog, CallRows, CallView, CallsEvent, Effect, Event,
     FailureText, Model, Route, TranscriptView, call_duration_label,
 };
-use district_model::{CallDetailResponse, CallSummary, CallTranscriptResponse};
+use district_live::{LiveUpdate, WorkspaceUpdate};
+use district_model::{
+    CallDetailResponse, CallSummary, CallTranscriptResponse, TelemetryEnvelope, TelemetryEventType,
+};
+use jiff::{SignedDuration, Timestamp};
+use serde_json::json;
 
 use crate::support::{
     AGENCY, VIEWER, fixture, last_ticket, loaded, server_error, signed_in, ticket,
@@ -269,6 +274,180 @@ fn a_viewer_reads_the_log_too() {
     let (mut model, _) = loaded(VIEWER, "viewer");
     let effects = model.update(Event::Navigate(Route::Calls));
     assert_eq!(offset(&effects), (CALL_PAGE_SIZE, 0));
+}
+
+// The calls in progress.
+
+/// A call that started `minutes` ago.
+fn started(id: &str, status: &str, minutes: i64) -> CallSummary {
+    CallSummary {
+        status: status.to_owned(),
+        created_at: (Timestamp::now() - SignedDuration::from_mins(minutes)).to_string(),
+        ..call(id)
+    }
+}
+
+/// `count` calls that ended lately.
+fn ended(prefix: &str, count: usize) -> Vec<CallSummary> {
+    (0..count)
+        .map(|n| started(&format!("{prefix}{n}"), "completed", 60))
+        .collect()
+}
+
+fn in_progress(model: &Model) -> Vec<&str> {
+    let live = signed_in(model).live_calls();
+    live.iter().map(|call| call.id.as_str()).collect()
+}
+
+fn page(model: &mut Model, effects: &[Effect], page: Vec<CallSummary>) -> Vec<Effect> {
+    model.update(Event::CallsLoaded {
+        ticket: last_ticket(effects),
+        result: Ok(page),
+    })
+}
+
+fn call_event(model: &mut Model, event_type: TelemetryEventType, id: &str) -> Vec<Effect> {
+    model.update(Event::Live(WorkspaceUpdate {
+        workspace_id: AGENCY.to_owned(),
+        update: LiveUpdate::Event(TelemetryEnvelope {
+            workspace_id: AGENCY.to_owned(),
+            call_id: id.to_owned(),
+            event_type,
+            data: json!({}),
+            timestamp: "2026-09-26T14:30:00.000Z".to_owned(),
+        }),
+    }))
+}
+
+/// Opens the log with `newest` as its first page: the model, and the read of
+/// the pages under it.
+fn on_busy_log(newest: Vec<CallSummary>) -> (Model, Vec<Effect>) {
+    let (mut model, _) = loaded(AGENCY, "agency");
+    let effects = model.update(Event::Navigate(Route::Calls));
+    let effects = page(&mut model, &effects, newest);
+    (model, effects)
+}
+
+/// The pages under the newest one are read until one reaches past any call in
+/// progress, and a call found there is listed though the log ends above it.
+#[test]
+fn a_call_in_progress_further_down_than_the_log_is_listed() {
+    let mut newest = ended("a", 24);
+    newest.insert(3, started("top", "in-progress", 1));
+    let (mut model, effects) = on_busy_log(newest);
+    assert_eq!(in_progress(&model), ["top"], "at once");
+    assert_eq!(offset(&effects), (50, 25));
+    let mut second = ended("b", 49);
+    second.push(started("deep", "in-progress", 200));
+    let effects = page(&mut model, &effects, second);
+    assert_eq!(offset(&effects), (50, 75));
+    let mut third = ended("c", 49);
+    third.push(started("old", "completed", 5 * 60));
+    assert!(page(&mut model, &effects, third).is_empty());
+    assert_eq!(in_progress(&model), ["top", "deep"]);
+    assert_eq!(ids(&model).len(), 25, "the log is as it was");
+}
+
+/// A short page is the last one, and no more than ten are read. A time that
+/// cannot be read does not end the read.
+#[test]
+fn the_read_of_the_calls_in_progress_ends() {
+    let (mut model, mut effects) = on_busy_log(ended("a", 25));
+    assert!(page(&mut model, &effects, ended("b", 49)).is_empty());
+
+    effects = model.update(Event::Refresh);
+    effects = page(&mut model, &effects, ended("a", 25));
+    for n in 0..8 {
+        let mut full = ended(&format!("p{n}-"), 50);
+        full[49].created_at = "today".to_owned();
+        effects = page(&mut model, &effects, full);
+        assert_eq!(offset(&effects), (50, 75 + 50 * n));
+    }
+    let mut last = ended("z", 49);
+    last.push(started("deep", "in-progress", 100));
+    assert!(page(&mut model, &effects, last).is_empty());
+    assert_eq!(in_progress(&model), ["deep"]);
+}
+
+/// A call that ends further down leaves the list, at once with its event and
+/// otherwise with the next read, and the log's own row follows.
+#[test]
+fn a_call_that_ends_further_down_leaves_the_list() {
+    let deep = |status: &str| {
+        let mut rows = ended("b", 47);
+        rows.push(started("one", status, 100));
+        rows.push(started("two", status, 100));
+        rows
+    };
+    let (mut model, effects) = on_busy_log(ended("a", 25));
+    page(&mut model, &effects, deep("in-progress"));
+    let effects = load_more(&mut model);
+    page(&mut model, &effects, deep("in-progress")[24..].to_vec());
+    assert_eq!(in_progress(&model), ["one", "two"]);
+
+    let effects = call_event(&mut model, TelemetryEventType::CallEnded, "one");
+    assert_eq!(in_progress(&model), ["two"]);
+    let effects = page(&mut model, &effects, ended("a", 25));
+    assert_eq!(offset(&effects), (50, 25));
+    // Read before the first one's end was stored: it stays off the list.
+    let mut late = deep("completed");
+    late[47].status = "in-progress".to_owned();
+    page(&mut model, &effects, late);
+    assert!(in_progress(&model).is_empty());
+    let held = rows(&model).calls.iter().find(|row| row.id == "two");
+    assert_eq!(held.unwrap().status, "completed");
+}
+
+/// A page that fails takes no call off the list, and the next read of the log
+/// asks again.
+#[test]
+fn a_failed_page_keeps_the_calls_in_progress() {
+    let deep = || vec![started("deep", "in-progress", 100)];
+    let (mut model, effects) = on_busy_log(ended("a", 25));
+    page(&mut model, &effects, deep());
+    let effects = model.update(Event::Refresh);
+    let mut newest = ended("a", 24);
+    newest.insert(0, started("top", "in-progress", 1));
+    let effects = page(&mut model, &effects, newest);
+    assert_eq!(in_progress(&model), ["top", "deep"]);
+    let failed = model.update(Event::CallsLoaded {
+        ticket: last_ticket(&effects),
+        result: Err(server_error()),
+    });
+    assert!(failed.is_empty());
+    assert_eq!(in_progress(&model), ["top", "deep"]);
+    assert_eq!(rows(&model).paging.more_failure, None);
+}
+
+/// While the pages are read, a call that changes does not start the read again:
+/// one more follows it, and what the newest page says counts at once.
+#[test]
+fn a_change_during_the_read_is_followed_by_one_more() {
+    let (mut model, reading) = on_busy_log(ended("a", 25));
+    for _ in 0..2 {
+        let newest = call_event(&mut model, TelemetryEventType::CallStarted, "top");
+        let mut rows = ended("a", 24);
+        rows.insert(0, started("top", "in-progress", 0));
+        assert!(page(&mut model, &newest, rows).is_empty());
+        assert_eq!(in_progress(&model), ["top"]);
+    }
+    let effects = page(&mut model, &reading, ended("b", 3));
+    assert_eq!(offset(&effects), (50, 25));
+    assert_eq!(in_progress(&model), ["top"]);
+    assert!(page(&mut model, &effects, ended("b", 3)).is_empty());
+}
+
+/// On another screen a call that changes reads the newest page only.
+#[test]
+fn the_pages_are_not_read_while_the_calls_do_not_show() {
+    let (mut model, effects) = on_busy_log(ended("a", 25));
+    page(&mut model, &effects, ended("b", 3));
+    model.update(Event::Navigate(Route::Inbox));
+    let effects = call_event(&mut model, TelemetryEventType::CallStarted, "top");
+    let mut newest = ended("a", 24);
+    newest.insert(0, started("top", "in-progress", 0));
+    assert!(page(&mut model, &effects, newest).is_empty());
+    assert_eq!(in_progress(&model), ["top"]);
 }
 
 // One call.
