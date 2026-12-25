@@ -99,7 +99,6 @@ changes.
   Switching workspace or signing out still ends a save where it is.
 - Booking pages, Working hours: an older read of the date overrides no longer replaces the
   newer list the overrides' editor has read.
-
 - Phone numbers: the A2P 10DLC and the toll-free form are emptied once the carrier has taken
   the filing. They stayed filled and ready, so one more press sent the same filing again.
 - Phone numbers: when the answer to a release, a filing or another one-time action is lost,
