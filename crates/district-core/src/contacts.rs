@@ -23,7 +23,7 @@ use std::time::Duration;
 use district_api::ApiError;
 use district_model::{
     BlockedContact, BlockedContactsResponse, Contact, ContactBlockResponse, ContactDetailResponse,
-    ContactListResponse, ContactMutationResponse, CreateContactRequest, PhoneIntel,
+    ContactListResponse, ContactMutationResponse, CreateContactRequest, DGI_PENDING, PhoneIntel,
     UNKNOWN_CALLER_NAME, UpdateContactRequest,
 };
 use serde_json::{Map, Value};
@@ -954,8 +954,17 @@ fn settle(screen: &mut ContactDetailScreen, result: Result<ContactWritten, ApiEr
             Settled::Blocked(answer)
         }
         // Read back rather than patched here: the service may have changed what
-        // it was sent (a number normalised, research queued).
-        (Ok(_), _) => {
+        // it was sent (a number normalised).
+        (Ok(written), _) => {
+            // The service has queued the run, so this is no guess. Without it, a
+            // read back that fails would leave "Run research" on offer, and one
+            // more press would pay for a second run.
+            if written == ContactWritten::Enriched
+                && let ContactView::Ready(details) = &mut screen.contact
+            {
+                details.contact.dgi_status = Some(DGI_PENDING.to_owned());
+                details.contact.dgi_error = None;
+            }
             screen.editing = None;
             Settled::ReadBack
         }

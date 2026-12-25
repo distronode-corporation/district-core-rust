@@ -888,6 +888,53 @@ fn a_failed_poll_stops_and_keeps_the_contact() {
     assert!(model.update(Event::WaitOver { ticket: poll }).is_empty());
 }
 
+/// No status means no research and none queued: a run is offered, and nothing is
+/// read again until one is started.
+#[test]
+fn a_contact_never_researched_is_offered_a_run_and_not_polled() {
+    let mut model = opened("agency", contact(SPARSE, json!({"dgiStatus": null})));
+    assert!(controls(&model).can_enrich);
+    let effects = model.update(Event::Refresh);
+    assert!(
+        model
+            .update(Event::ContactLoaded {
+                ticket: last_ticket(&effects),
+                result: Ok(detail_of(contact(SPARSE, json!({"dgiStatus": null})))),
+            })
+            .is_empty()
+    );
+    assert_eq!(read(&model).dgi_status, None);
+}
+
+/// A run is paid for once it is queued: a read back that fails does not offer
+/// another one.
+#[test]
+fn a_queued_run_is_not_offered_again_when_the_read_back_fails() {
+    for before in [
+        json!({}),
+        json!({"dgiStatus": "failed", "dgiError": "No website"}),
+    ] {
+        let mut model = opened("agency", contact(SPARSE, before));
+        let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+        let reread = last_ticket(&model.update(Event::ContactWritten {
+            ticket: queued,
+            result: Ok(ContactWritten::Enriched),
+        }));
+        model.update(Event::ContactLoaded {
+            ticket: reread,
+            result: Err(server_error()),
+        });
+        assert_eq!(read(&model).dgi_status.as_deref(), Some("pending"));
+        assert_eq!(read(&model).dgi_error, None);
+        assert!(!controls(&model).can_enrich);
+        assert!(contacts_event(&mut model, ContactsEvent::Enrich).is_empty());
+        assert!(
+            screen(&model).failure.is_some(),
+            "the failed read is still said"
+        );
+    }
+}
+
 #[test]
 fn a_research_run_the_service_refuses_says_why() {
     let mut model = opened("agency", contact(SPARSE, json!({"dgiStatus": "failed"})));

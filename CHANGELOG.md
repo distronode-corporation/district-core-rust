@@ -59,6 +59,8 @@ changes.
 
 ### Fixed
 
+- Contact: "Run research" is not offered again after a run was queued and reading the contact
+  back failed. One more press started, and billed, a second run.
 - Contact: "Clear research" is offered only when there is research to clear. A contact that has
   only tags, or an internal id the service keeps beside them, was offered it too, and it
   changed nothing.
