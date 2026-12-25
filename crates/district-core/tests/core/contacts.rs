@@ -1053,6 +1053,63 @@ fn a_queued_run_is_not_offered_again_when_the_read_back_fails() {
     }
 }
 
+/// The run stays queued whatever else is changed before it is read back, and a
+/// read that works ends the failure of the one before it.
+#[test]
+fn a_queued_run_is_read_again_after_another_change() {
+    let mut model = opened("agency", contact(SPARSE, json!({})));
+    let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+    let reread = last_ticket(&model.update(Event::ContactWritten {
+        ticket: queued,
+        result: Ok(ContactWritten::Enriched),
+    }));
+    contacts_event(&mut model, ContactsEvent::AskBlock);
+    let (block, _) = write(&contacts_event(&mut model, ContactsEvent::Confirm));
+    model.update(Event::ContactWritten {
+        ticket: block,
+        result: Err(server_error()),
+    });
+    contacts_event(&mut model, ContactsEvent::DismissFailure);
+    let effects = model.update(Event::ContactLoaded {
+        ticket: reread,
+        result: Err(server_error()),
+    });
+    let [Effect::Wait { ticket: poll, .. }] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert!(screen(&model).failure.is_some());
+    let reread = last_ticket(&model.update(Event::WaitOver { ticket: *poll }));
+    model.update(Event::ContactLoaded {
+        ticket: reread,
+        result: Ok(detail_of(contact(SPARSE, json!({"dgiStatus": "complete"})))),
+    });
+    assert_eq!(read(&model).dgi_status.as_deref(), Some("complete"));
+    assert_eq!(screen(&model).failure, None);
+}
+
+/// A read that works does not take away why a change failed, even when a read
+/// had failed for the same reason before.
+#[test]
+fn a_read_that_works_keeps_the_failure_of_a_change() {
+    let mut model = opened("agency", contact(SPARSE, json!({})));
+    let effects = model.update(Event::Refresh);
+    model.update(Event::ContactLoaded {
+        ticket: last_ticket(&effects),
+        result: Err(server_error()),
+    });
+    let (queued, _) = write(&contacts_event(&mut model, ContactsEvent::Enrich));
+    model.update(Event::ContactWritten {
+        ticket: queued,
+        result: Err(server_error()),
+    });
+    let effects = model.update(Event::Refresh);
+    model.update(Event::ContactLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(detail_of(contact(SPARSE, json!({})))),
+    });
+    assert!(screen(&model).failure.is_some());
+}
+
 #[test]
 fn a_research_run_the_service_refuses_says_why() {
     let mut model = opened("agency", contact(SPARSE, json!({"dgiStatus": "failed"})));

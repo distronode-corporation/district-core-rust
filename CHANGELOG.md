@@ -65,6 +65,8 @@ changes.
   again more than ten minutes after they left the box: they are taken for another reply. When the
   answer to a reply is lost the ticket is read again before anything else is sent, and a reply
   that is in it is taken as sent.
+- Desk: the queue's row follows its ticket whenever the ticket is read, not only after a change
+  made here.
 - Contact: removing the phone number or the email address removes it. The emptied field was left
   out of the change, which the service reads as "keep it", so the old value came back after Save.
   An edit now sends only what was changed, so it no longer writes older values over newer ones.

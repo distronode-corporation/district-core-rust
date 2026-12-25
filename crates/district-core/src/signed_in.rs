@@ -110,6 +110,8 @@ pub struct SignedIn {
     /// Whether the next read of the open contact follows a research run the
     /// service has just queued.
     pub(crate) research_queued: bool,
+    /// What the open contact shows for its last read again, when that failed.
+    pub(crate) contact_read_failure: Option<FailureText>,
     /// The blocked callers.
     pub blocked: BlockedScreen,
     /// The District HQ conversation, kept while the workspace is open.
@@ -257,6 +259,7 @@ impl SignedIn {
             contact: None,
             contact_edited_from: ContactForm::default(),
             research_queued: false,
+            contact_read_failure: None,
             blocked: BlockedScreen::default(),
             hq: HqScreen::default(),
             analytics: AnalyticsScreen::default(),

@@ -805,6 +805,7 @@ impl SignedIn {
         tickets.cancel_each(&CONTACT_SLOTS);
         self.contact = None;
         self.research_queued = false;
+        self.contact_read_failure = None;
     }
 
     pub(crate) fn contact_loaded(
@@ -828,10 +829,10 @@ impl SignedIn {
                 None => Err(FailureText::unexpected()),
             });
         let queued = std::mem::take(&mut self.research_queued);
-        let researching = self
-            .contact
-            .as_mut()
-            .is_some_and(|screen| contact_read(screen, result, queued, &mut self.contacts));
+        let researching = self.contact.as_mut().is_some_and(|screen| {
+            let failure = &mut self.contact_read_failure;
+            contact_read(screen, result, queued, failure, &mut self.contacts)
+        });
         // The only way a finished dossier reaches the screen: the service
         // answers "queued" at once and does the work later, with nothing to say
         // when it is done. A failed read stops the poll rather than retry a
@@ -874,7 +875,15 @@ impl SignedIn {
         result: Result<ContactWritten, ApiError>,
         tickets: &mut Tickets,
     ) -> Vec<Effect> {
-        self.research_queued = matches!(result, Ok(ContactWritten::Enriched));
+        // Another change leaves the queued run as it is, so the read after the
+        // run still knows of it. Only clearing the research takes it back.
+        match &result {
+            Ok(ContactWritten::Enriched) => self.research_queued = true,
+            Ok(ContactWritten::IntelCleared) => self.research_queued = false,
+            _ => {}
+        }
+        // Whatever failed from here on is the change's to say.
+        self.contact_read_failure = None;
         match self.contact.as_mut().map(|screen| settle(screen, result)) {
             Some(Settled::Deleted(contact_id)) => {
                 self.contacts.remove_row(&contact_id);
@@ -932,6 +941,7 @@ fn contact_read(
     screen: &mut ContactDetailScreen,
     result: Result<ContactDetails, FailureText>,
     queued: bool,
+    read_failure: &mut Option<FailureText>,
     contacts: &mut ContactsScreen,
 ) -> bool {
     match (result, &mut screen.contact) {
@@ -939,9 +949,16 @@ fn contact_read(
             let researching = details.contact.dgi_in_progress();
             contacts.replace_row(&details.contact);
             *view = ContactView::Ready(Box::new(details));
+            // The last read's failure is over; a change's stays.
+            if let Some(failure) = read_failure.take()
+                && screen.failure.as_ref() == Some(&failure)
+            {
+                screen.failure = None;
+            }
             researching
         }
         (Err(failure), ContactView::Ready(_)) => {
+            *read_failure = Some(failure.clone());
             screen.failure = Some(failure);
             queued
         }

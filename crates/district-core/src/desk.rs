@@ -815,6 +815,7 @@ impl SignedIn {
                     if posted.in_box {
                         screen.reply.clear();
                     }
+                    patch_queue(&mut self.desk.queue, &summary(&answer.ticket));
                     *view = DeskTicketView::Ready(Box::new(answer.ticket));
                     screen.refresh_failure = None;
                 }
@@ -1136,7 +1137,6 @@ fn read_ticket_anew(
     vec![read_ticket(screen, workspace_id, tickets)]
 }
 
-/// Takes the ticket as the service now has it, keeping the thread already read.
 /// The queue's row for a ticket the service just answered about, brought up to
 /// date with that answer, so the list and the open ticket agree (a reply moves a
 /// ticket to `waiting`) without reading the whole queue again. A queue not read,
@@ -1149,6 +1149,27 @@ fn patch_queue(queue: &mut DeskQueue, ticket: &DeskTicketSummary) {
     }
 }
 
+/// The queue's row for a ticket that was read.
+fn summary(detail: &DeskTicketDetail) -> DeskTicketSummary {
+    DeskTicketSummary {
+        id: detail.id.clone(),
+        reference: detail.reference,
+        display_reference: detail.display_reference.clone(),
+        subject: detail.subject.clone(),
+        status: detail.status.clone(),
+        source: detail.source.clone(),
+        contact_id: detail.contact_id.clone(),
+        requester_name: detail.requester_name.clone(),
+        requester_email: detail.requester_email.clone(),
+        requester_phone: detail.requester_phone.clone(),
+        created_at: detail.created_at.clone(),
+        updated_at: detail.updated_at.clone(),
+        resolved_at: detail.resolved_at.clone(),
+        message_count: detail.message_count,
+    }
+}
+
+/// Takes the ticket as the service now has it, keeping the thread already read.
 fn adopt(detail: &mut DeskTicketDetail, ticket: DeskTicketSummary) {
     let messages = std::mem::take(&mut detail.messages);
     *detail = DeskTicketDetail {

@@ -673,6 +673,13 @@ fn the_queue_follows_a_change_made_on_its_ticket() {
         result: Ok(fixture("district-desk-ticket-status.json")),
     });
     assert_eq!(row_status(&model), "resolved");
+    // So does one that reading the ticket again finds.
+    let effects = model.update(Event::Refresh);
+    model.update(Event::DeskTicketLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(fixture("district-desk-ticket.json")),
+    });
+    assert_eq!(row_status(&model), "open");
     // The other rows are as they were read.
     assert_eq!(visible(&model).len(), 3);
 }
