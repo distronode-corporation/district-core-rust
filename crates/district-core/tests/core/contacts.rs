@@ -714,6 +714,50 @@ fn an_edit_can_remove_an_address_and_add_a_number() {
     }
 }
 
+/// A read that lands while the form is open, as the reads after a research run
+/// do, does not turn what the member left alone into a change: sent, the older
+/// name would replace the newer one.
+#[test]
+fn an_edit_leaves_alone_what_a_read_changed_meanwhile() {
+    let pending = json!({"dgiStatus": "pending"});
+    let renamed = json!({"dgiStatus": "pending", "name": "Ada Lovelace"});
+    for (typed_email, expected) in [
+        (
+            Some("ada@new.example"),
+            Some(UpdateContactRequest {
+                email: Some("ada@new.example".to_owned()),
+                ..unchanged(ADA)
+            }),
+        ),
+        (None, None),
+    ] {
+        let mut model = opened("agency", contact(ADA, pending.clone()));
+        contacts_event(&mut model, ContactsEvent::StartEdit);
+        let mut form = screen(&model).editing.clone().expect("the form is open");
+        let read_again = last_ticket(&model.update(Event::Refresh));
+        model.update(Event::ContactLoaded {
+            ticket: read_again,
+            result: Ok(detail_of(contact(ADA, renamed.clone()))),
+        });
+        assert_eq!(read(&model).name, "Ada Lovelace");
+        assert_eq!(screen(&model).editing.as_ref(), Some(&form));
+        if let Some(email) = typed_email {
+            form.email = email.to_owned();
+            contacts_event(&mut model, ContactsEvent::Edit(form));
+        }
+        let effects = contacts_event(&mut model, ContactsEvent::SaveEdit);
+        match expected {
+            Some(expected) => {
+                assert_eq!(write(&effects).1, ContactWrite::Update(Box::new(expected)));
+            }
+            None => {
+                assert!(effects.is_empty(), "{effects:?}");
+                assert_eq!(screen(&model).editing, None);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_refused_edit_keeps_the_form_and_says_why() {
     let mut model = opened("agency", contact(ADA, json!({})));

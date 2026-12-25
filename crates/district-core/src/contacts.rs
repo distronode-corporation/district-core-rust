@@ -216,17 +216,17 @@ impl ContactForm {
         }
     }
 
-    /// The change to `contact`, or `None` when the form changes nothing. The
-    /// service leaves a field that is not sent as it is, so only what the form
-    /// changed goes out, and an emptied field goes out empty, which clears it.
-    fn update_request(&self, contact: &Contact) -> Option<UpdateContactRequest> {
-        let held = Self::from_contact(contact);
+    /// The change to the contact `contact_id` whose form opened as `held`, or
+    /// `None` when nothing in it was changed. The service leaves a field that
+    /// is not sent as it is, so only what the form changed goes out, and an
+    /// emptied field goes out empty, which clears it.
+    fn update_request(&self, held: &Self, contact_id: &str) -> Option<UpdateContactRequest> {
         let changed = |typed: &str, held: &str| {
             let typed = typed.trim();
             (typed != held.trim()).then(|| typed.to_owned())
         };
         let change = UpdateContactRequest {
-            contact_id: contact.id.clone(),
+            contact_id: contact_id.to_owned(),
             name: changed(&self.name, &held.name),
             phone_number: changed(&self.phone_number, &held.phone_number),
             email: changed(&self.email, &held.email),
@@ -681,7 +681,16 @@ impl SignedIn {
             event => self
                 .contact
                 .as_mut()
-                .map(|screen| detail_event(screen, &capabilities, event, workspace_id, tickets))
+                .map(|screen| {
+                    detail_event(
+                        screen,
+                        &mut self.contact_edited_from,
+                        &capabilities,
+                        event,
+                        workspace_id,
+                        tickets,
+                    )
+                })
                 .unwrap_or_default(),
         };
         Next::Stay(effects)
@@ -1069,6 +1078,7 @@ fn blocked_event(
 
 fn detail_event(
     screen: &mut ContactDetailScreen,
+    edited_from: &mut ContactForm,
     capabilities: &Capabilities,
     event: ContactsEvent,
     workspace_id: String,
@@ -1080,12 +1090,13 @@ fn detail_event(
             screen.editing = screen
                 .details()
                 .map(|details| ContactForm::from_contact(&details.contact));
+            *edited_from = screen.editing.clone().unwrap_or_default();
         }
         ContactsEvent::Edit(form) if screen.editing.is_some() && screen.saving.is_none() => {
             screen.editing = Some(form);
         }
         ContactsEvent::SaveEdit if controls.can_edit => {
-            return save_edit(screen, workspace_id, tickets);
+            return save_edit(screen, edited_from, workspace_id, tickets);
         }
         ContactsEvent::CancelEdit if screen.saving.is_none() => screen.editing = None,
         ContactsEvent::AskDelete if controls.can_delete => {
@@ -1139,11 +1150,12 @@ fn detail_event(
 /// Saves the edit, when there is a valid one that changes something.
 fn save_edit(
     screen: &mut ContactDetailScreen,
+    edited_from: &ContactForm,
     workspace_id: String,
     tickets: &mut Tickets,
 ) -> Vec<Effect> {
-    let change = match (&screen.editing, screen.details()) {
-        (Some(form), Some(details)) if form.can_submit() => form.update_request(&details.contact),
+    let change = match &screen.editing {
+        Some(form) if form.can_submit() => form.update_request(edited_from, &screen.contact_id),
         _ => return Vec::new(),
     };
     match change {

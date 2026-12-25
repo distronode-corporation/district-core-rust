@@ -29,7 +29,9 @@ use crate::billing::BillingScreen;
 use crate::call::{ActiveCall, CallEnd};
 use crate::calls::{CallDetailScreen, CallLog};
 use crate::compose::COMPOSE_SLOTS;
-use crate::contacts::{BlockedScreen, ContactDetailScreen, ContactList, ContactsScreen};
+use crate::contacts::{
+    BlockedScreen, ContactDetailScreen, ContactForm, ContactList, ContactsScreen,
+};
 use crate::desk::{DeskQueue, DeskScreen, DeskSettingsView, DeskTicketScreen};
 use crate::desk_retry::DeskRetryKeys;
 use crate::devices::{Confirmation, DeviceRow, DevicesEvent, DevicesList, DevicesScreen};
@@ -101,6 +103,10 @@ pub struct SignedIn {
     pub contacts: ContactsScreen,
     /// The open contact, while [`Route::ContactDetail`] shows.
     pub contact: Option<ContactDetailScreen>,
+    /// What the open contact's form held when it opened. A read that lands
+    /// while it is open replaces the contact, and what the member left alone is
+    /// still no change.
+    pub(crate) contact_edited_from: ContactForm,
     /// Whether the next read of the open contact follows a research run the
     /// service has just queued.
     pub(crate) research_queued: bool,
@@ -249,6 +255,7 @@ impl SignedIn {
             call: None,
             contacts: ContactsScreen::default(),
             contact: None,
+            contact_edited_from: ContactForm::default(),
             research_queued: false,
             blocked: BlockedScreen::default(),
             hq: HqScreen::default(),
