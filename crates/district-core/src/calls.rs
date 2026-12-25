@@ -19,6 +19,7 @@ use district_model::{CallDetailResponse, CallSummary, CallTranscriptResponse};
 
 use crate::dialer::format_phone_number;
 use crate::failure::FailureText;
+use crate::live_calls::is_over;
 use crate::model::{Effect, Slot, Ticket, Tickets};
 use crate::paging::Paging;
 use crate::signed_in::{Next, SignedIn, stay};
@@ -50,6 +51,20 @@ impl CallLog {
     pub const EMPTY_BODY: &'static str = district_l10n::english::CALLS_EMPTY_BODY;
     /// The heading for a failed read.
     pub const FAILED_TITLE: &'static str = district_l10n::english::CALLS_FAILED_TITLE;
+
+    /// Puts the fresh copies in `page` in place of the calls held, if any are.
+    /// A call held as over stays so: the page was asked for before it ended.
+    pub(crate) fn take_fresh(&mut self, page: &[CallSummary]) {
+        let Self::Ready(rows) = self else { return };
+        for held in &mut rows.calls {
+            let fresh = page.iter().find(|fresh| fresh.id == held.id);
+            if let Some(fresh) =
+                fresh.filter(|fresh| is_over(&fresh.status) || !is_over(&held.status))
+            {
+                held.clone_from(fresh);
+            }
+        }
+    }
 }
 
 /// The calls read so far.
@@ -72,15 +87,6 @@ impl CallRows {
                 next_offset: received as u32,
                 ..Paging::default()
             },
-        }
-    }
-
-    /// Puts the fresh copies in `page` in place of the calls held.
-    pub(crate) fn take_fresh(&mut self, page: &[CallSummary]) {
-        for held in &mut self.calls {
-            if let Some(fresh) = page.iter().find(|fresh| fresh.id == held.id) {
-                held.clone_from(fresh);
-            }
         }
     }
 }
@@ -284,6 +290,9 @@ impl SignedIn {
         if tickets.accept(Slot::CallLogMore, ticket)
             && let CallLog::Ready(rows) = &mut self.calls
         {
+            if let Ok(page) = &result {
+                self.live_calls.older_page(page);
+            }
             more_loaded(rows, result);
         }
         stay()

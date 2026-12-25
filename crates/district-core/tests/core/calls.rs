@@ -341,6 +341,7 @@ fn a_call_in_progress_further_down_than_the_log_is_listed() {
     second.push(started("deep", "in-progress", 200));
     let effects = page(&mut model, &effects, second);
     assert_eq!(offset(&effects), (100, 125));
+    assert_eq!(in_progress(&model), ["top", "deep"], "before the end");
     let mut third = ended("c", 99);
     third.push(started("old", "completed", 5 * 60));
     assert!(page(&mut model, &effects, third).is_empty());
@@ -412,6 +413,80 @@ fn a_call_that_ends_further_down_leaves_the_list() {
     assert!(in_progress(&model).is_empty());
     let held = rows(&model).calls.iter().find(|row| row.id == "two");
     assert_eq!(held.unwrap().status, "completed");
+}
+
+/// A page asked for before a call ended does not bring it back, neither in the
+/// log nor from the page above it.
+#[test]
+fn an_older_copy_of_a_call_does_not_undo_its_end() {
+    let (mut model, reading) = on_busy_log(ended("a", 25));
+    let effects = load_more(&mut model);
+    page(&mut model, &effects, vec![started("one", "completed", 100)]);
+    assert!(in_progress(&model).is_empty());
+    let mut late = ended("b", 98);
+    late.push(started("one", "in-progress", 100));
+    late.push(started("two", "in-progress", 100));
+    let effects = page(&mut model, &reading, late);
+    let held = rows(&model).calls.iter().find(|row| row.id == "one");
+    assert_eq!(held.unwrap().status, "completed");
+
+    // Calls that came meanwhile pushed "two" onto the next page as well.
+    let mut next = vec![started("two", "no-answer", 100)];
+    next.extend(ended("c", 3));
+    assert_eq!(in_progress(&model), ["two"]);
+    page(&mut model, &effects, next);
+    assert!(in_progress(&model).is_empty());
+}
+
+/// An update that says how a call ended takes it off the list, though the read
+/// that follows fails. Any other update does not.
+#[test]
+fn an_update_that_ends_a_call_takes_it_off_the_list() {
+    let mut newest = ended("a", 2);
+    newest.insert(0, started("top", "ringing", 0));
+    let (mut model, _) = on_busy_log(newest);
+    let update = |status: serde_json::Value| {
+        Event::Live(WorkspaceUpdate {
+            workspace_id: AGENCY.to_owned(),
+            update: LiveUpdate::Event(TelemetryEnvelope {
+                workspace_id: AGENCY.to_owned(),
+                call_id: "top".to_owned(),
+                event_type: TelemetryEventType::CallUpdated,
+                data: status,
+                timestamp: "2026-09-26T14:30:00.000Z".to_owned(),
+            }),
+        })
+    };
+    for goes_on in [
+        json!({}),
+        json!({ "status": "initiated" }),
+        json!({ "status": "in-progress" }),
+    ] {
+        model.update(update(goes_on));
+        assert_eq!(in_progress(&model), ["top"]);
+    }
+    model.update(update(json!({ "status": "no-answer" })));
+    assert!(in_progress(&model).is_empty());
+}
+
+/// More calls than are read at most: a call known from before stays listed when
+/// the read does not get to it, until it is too old to be in progress.
+#[test]
+fn a_read_cut_short_keeps_the_calls_it_did_not_reach() {
+    let (mut model, effects) = on_busy_log(ended("a", 25));
+    let under = vec![
+        started("deep", "in-progress", 200),
+        started("old", "in-progress", 5 * 60),
+    ];
+    page(&mut model, &effects, under);
+    assert_eq!(in_progress(&model), ["deep", "old"]);
+    let effects = model.update(Event::Refresh);
+    let mut effects = page(&mut model, &effects, ended("n", 25));
+    for n in 0..9 {
+        effects = page(&mut model, &effects, ended(&format!("p{n}-"), 100));
+    }
+    assert!(effects.is_empty());
+    assert_eq!(in_progress(&model), ["deep"]);
 }
 
 /// A page that fails takes no call off the list, and the next read of the log
@@ -492,6 +567,50 @@ fn the_pages_are_read_no_further_once_the_calls_are_left() {
     // The last page: with it the read is whole, wherever the user is.
     assert!(page(&mut model, &effects, ended("c", 3)).is_empty());
     assert_eq!(in_progress(&model), ["deep"]);
+}
+
+/// Back on the calls, the pages left unread are read, whatever left them so.
+#[test]
+fn going_back_to_the_calls_reads_the_pages_left_unread() {
+    let read_again = |model: &mut Model| {
+        let effects = model.update(Event::Back);
+        assert_eq!(offset(&effects), (25, 0), "from the newest");
+        let effects = page(model, &effects, ended("a", 25));
+        assert_eq!(offset(&effects), (100, 25));
+        effects
+    };
+    let (mut model, reading) = on_busy_log(ended("a", 25));
+    // Left with a page on its way, and more under it.
+    model.update(Event::Navigate(Route::Dialer));
+    assert!(page(&mut model, &reading, ended("b", 100)).is_empty());
+    let reading = read_again(&mut model);
+
+    // Left with another read due after this one, which was the last page.
+    let again = call_event(&mut model, TelemetryEventType::CallStarted, "top");
+    page(&mut model, &again, ended("a", 25));
+    model.update(Event::Navigate(Route::Dialer));
+    assert!(page(&mut model, &reading, ended("b", 3)).is_empty());
+    let reading = read_again(&mut model);
+
+    // A call changed on the other screen.
+    page(&mut model, &reading, ended("b", 3));
+    model.update(Event::Navigate(Route::Dialer));
+    let changed = call_event(&mut model, TelemetryEventType::CallStarted, "top");
+    assert!(page(&mut model, &changed, ended("a", 25)).is_empty());
+    let reading = read_again(&mut model);
+
+    // A page that failed.
+    model.update(Event::Navigate(Route::Dialer));
+    model.update(Event::CallsLoaded {
+        ticket: last_ticket(&reading),
+        result: Err(server_error()),
+    });
+    let reading = read_again(&mut model);
+
+    // All of them read: nothing is asked again.
+    page(&mut model, &reading, ended("b", 3));
+    model.update(Event::Navigate(Route::Dialer));
+    assert!(model.update(Event::Back).is_empty());
 }
 
 /// A caller nobody knows is not named by the service's stand-in, but a contact

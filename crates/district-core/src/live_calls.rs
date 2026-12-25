@@ -16,10 +16,10 @@
 use std::collections::BTreeSet;
 
 use district_api::ApiError;
-use district_model::CallSummary;
+use district_model::{CallSummary, TelemetryEnvelope, TelemetryEventType};
 use jiff::{SignedDuration, Timestamp};
+use serde_json::Value;
 
-use crate::calls::CallLog;
 use crate::model::{Effect, Slot, Ticket, Tickets};
 use crate::route::Route;
 use crate::signed_in::SignedIn;
@@ -29,6 +29,17 @@ pub(crate) const IN_PROGRESS: &str = "in-progress";
 
 /// The status of a call that is being answered.
 const RINGING: &str = "ringing";
+
+/// The statuses of a call that is over. It is never in progress again; a call
+/// with any other status may still be.
+const OVER: [&str; 6] = [
+    "completed",
+    "no-answer",
+    "failed",
+    "busy",
+    "canceled",
+    "abandoned",
+];
 
 /// How many calls a page after the newest one asks for: the most the service
 /// sends.
@@ -50,19 +61,28 @@ pub(crate) struct LiveCalls {
     /// The read under way: what it has so far, and how many pages that is.
     read: Vec<CallSummary>,
     pages: usize,
-    /// The calls that ended, by their event. One that ended is never in
-    /// progress again, whatever a read sent before it says.
+    /// Pages under the newest one were left unread: no calls showed, or a page
+    /// failed.
+    left: bool,
+    /// The calls that ended, by their event or a read. One that ended is never
+    /// in progress again, whatever a read sent before it says.
     ended: BTreeSet<String>,
 }
 
 impl LiveCalls {
     /// Lists the calls in progress among those read, the newest page's copy of
     /// a call winning. With `whole` false, as the read is not finished, the
-    /// known ones it does not have stay.
+    /// known ones it does not have stay for as long as they can be in progress.
     fn list(&mut self, whole: bool) {
+        let now = Timestamp::now();
+        let read = self.newest.iter().chain(&self.read);
+        let over = read.filter(|call| is_over(&call.status));
+        self.ended.extend(over.map(|call| call.id.clone()));
         let mut seen = BTreeSet::new();
         let known = std::mem::take(&mut self.calls);
-        let known = known.into_iter().filter(|_| !whole);
+        let known = known
+            .into_iter()
+            .filter(|call| !whole && !is_old(call, now));
         self.calls = self
             .newest
             .iter()
@@ -74,10 +94,19 @@ impl LiveCalls {
             .collect();
     }
 
+    /// Takes the calls that `page`, an older one of the log, has as over off the
+    /// list.
+    pub(crate) fn older_page(&mut self, page: &[CallSummary]) {
+        let over = page.iter().filter(|call| is_over(&call.status));
+        self.ended.extend(over.map(|call| call.id.clone()));
+        self.calls.retain(|call| !self.ended.contains(&call.id));
+    }
+
     /// Starts a read from the log's newest page.
     fn start(&mut self) {
         self.read.clone_from(&self.newest);
         self.pages = 1;
+        self.left = false;
     }
 }
 
@@ -87,15 +116,22 @@ fn is_live(status: &str) -> bool {
     status == IN_PROGRESS || status == RINGING
 }
 
+/// Whether a call with `status` is over.
+pub(crate) fn is_over(status: &str) -> bool {
+    OVER.contains(&status)
+}
+
+/// Whether `call` started too long ago to be in progress. A time that cannot
+/// be read is not older.
+fn is_old(call: &CallSummary, now: Timestamp) -> bool {
+    let started = call.created_at.parse::<Timestamp>();
+    started.is_ok_and(|at| now.duration_since(at) > WINDOW)
+}
+
 /// Whether nothing under `page` can be in progress: it is the last one, being
-/// shorter than the `limit` asked for, or it reaches past [`WINDOW`]. A time
-/// that cannot be read is not older.
+/// shorter than the `limit` asked for, or it reaches past [`WINDOW`].
 fn reaches_the_end(page: &[CallSummary], limit: u32, now: Timestamp) -> bool {
-    page.len() < limit as usize
-        || page
-            .last()
-            .and_then(|call| call.created_at.parse::<Timestamp>().ok())
-            .is_some_and(|at| now.duration_since(at) > WINDOW)
+    page.len() < limit as usize || page.last().is_some_and(|call| is_old(call, now))
 }
 
 impl SignedIn {
@@ -127,6 +163,7 @@ impl SignedIn {
         }
         live.list(false);
         if !shown {
+            live.left = true;
             return Vec::new();
         }
         // A read under way goes on, or a busy log would never be read to its
@@ -136,6 +173,15 @@ impl SignedIn {
         };
         live.start();
         vec![self.live_calls_page(ticket)]
+    }
+
+    /// Back on the calls: the pages left unread are read now, from the newest.
+    pub(crate) fn live_calls_again(&mut self, tickets: &mut Tickets) -> Vec<Effect> {
+        if self.live_calls.left && self.live_calls_show() {
+            self.reload_call_log(tickets)
+        } else {
+            Vec::new()
+        }
     }
 
     /// Whether a screen that lists or shows calls is open.
@@ -164,28 +210,33 @@ impl SignedIn {
         match result {
             Ok(page) => {
                 // The log may hold older copies of these calls.
-                if let CallLog::Ready(log) = &mut self.calls {
-                    log.take_fresh(&page);
-                }
+                self.calls.take_fresh(&page);
                 let whole = reaches_the_end(&page, PAGE_SIZE, Timestamp::now());
                 live.read.extend(page);
                 live.pages += 1;
+                live.list(whole);
                 if !whole && !shown {
                     // Left half read: it is read again on coming back.
                     tickets.cancel(Slot::LiveCalls);
-                    live.list(false);
+                    live.left = true;
                     return Vec::new();
                 }
                 if !whole && live.pages < MAX_PAGES {
                     let ticket = tickets.issue(Slot::LiveCalls);
                     return vec![self.live_calls_page(ticket)];
                 }
-                live.list(true);
             }
-            // The next read of the log asks again.
-            Err(_) => live.list(false),
+            // The next read of the log asks again, as does coming back.
+            Err(_) => {
+                live.list(false);
+                live.left = true;
+            }
         }
-        if !tickets.take_again(Slot::LiveCalls) || !shown {
+        if !tickets.take_again(Slot::LiveCalls) {
+            return Vec::new();
+        }
+        if !shown {
+            live.left = true;
             return Vec::new();
         }
         live.start();
@@ -193,10 +244,13 @@ impl SignedIn {
         vec![self.live_calls_page(ticket)]
     }
 
-    /// The call `call_id` ended.
-    pub(crate) fn live_call_ended(&mut self, call_id: &str) {
-        let live = &mut self.live_calls;
-        live.ended.insert(call_id.to_owned());
-        live.calls.retain(|call| call.id != call_id);
+    /// A call changed: it leaves the list when the event says it is over.
+    pub(crate) fn live_call_changed(&mut self, envelope: &TelemetryEnvelope) {
+        let status = envelope.data.get("status").and_then(Value::as_str);
+        if envelope.event_type == TelemetryEventType::CallEnded || status.is_some_and(is_over) {
+            let live = &mut self.live_calls;
+            live.ended.insert(envelope.call_id.clone());
+            live.calls.retain(|call| call.id != envelope.call_id);
+        }
     }
 }

@@ -451,9 +451,12 @@ impl SignedIn {
         // A list that was never read here is read now, or it would show its
         // spinner for good: a notification opens a call without its log, and
         // a workspace switch under the blocked callers drops the contacts. A
-        // list already read is shown as it was.
+        // list already read is shown as it was, but for pages of the calls in
+        // progress left unread.
         if self.never_read() {
             effects.extend(self.enter(tickets));
+        } else {
+            effects.extend(self.live_calls_again(tickets));
         }
         Next::Stay(effects)
     }
