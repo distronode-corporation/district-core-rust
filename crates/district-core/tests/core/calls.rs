@@ -503,24 +503,42 @@ fn a_caller_without_a_number_is_unknown() {
         from: Some(from.to_owned()),
         ..call("c")
     };
-    for stand_in in ["Inbound SIP Caller", "Outbound Campaign Caller"] {
+    for stand_in in [
+        "Inbound SIP Caller",
+        "Outbound Campaign Caller",
+        "anonymous",
+        "Restricted",
+        "Unknown",
+        "PRIVATE",
+        "unavailable",
+        "withheld",
+        " blocked ",
+    ] {
         let nobody = named(stand_in, stand_in);
         assert_eq!(caller_label(&nobody), "Unknown");
         assert_eq!(call_from(&nobody), None);
         with_locale(Locale::FrCa, || {
             assert_eq!(caller_label(&nobody), "Inconnu");
             let contact = named(stand_in, "+14165550191");
-            assert_eq!(caller_label(&contact), stand_in);
+            // "Unknown" is also the service's word for a name it does not have.
+            let title = if stand_in == "Unknown" {
+                "Inconnu"
+            } else {
+                stand_in
+            };
+            assert_eq!(caller_label(&contact), title);
+            assert_eq!(call_from(&contact), Some("+14165550191"));
         });
     }
+    assert_eq!(caller_label(&named("", "")), "Unknown");
     assert_eq!(caller_label(&named("Unknown", "")), "Unknown");
     let number = named("+14165550191", "+14165550191");
     assert_eq!(caller_label(&number), "+1 416 555 0191");
     assert_eq!(call_from(&number), Some("+14165550191"));
     assert_eq!(call_from(&named("Unknown", " ")), None);
     assert_eq!(caller_label(&named("Ana", "+14165550191")), "Ana");
-    let lower = named("inbound sip caller", "inbound sip caller");
-    assert_eq!(caller_label(&lower), "inbound sip caller");
+    let company = named("Private Bank", "Private Bank");
+    assert_eq!(caller_label(&company), "Private Bank");
 }
 
 // One call.

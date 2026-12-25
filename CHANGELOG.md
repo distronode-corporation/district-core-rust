@@ -43,8 +43,9 @@ changes.
   newer ones, and went on listing one that ended there. While the calls show, the pages under the
   newest one are read for it, up to the first older than a call in progress can be, ten at most.
 - `caller_label()`: who a call is with, as its title, in the app's language. A caller without a
-  number is "Unknown" rather than the service's English stand-in for one. `call_from()`: the
-  number a call came from, `None` for such a caller.
+  number is "Unknown" rather than the service's stand-in for one or the carrier's word for a
+  withheld one, such as "anonymous". `call_from()`: the number a call came from, `None` for such
+  a caller.
 
 ### Security
 

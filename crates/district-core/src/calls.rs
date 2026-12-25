@@ -85,15 +85,35 @@ impl CallRows {
     }
 }
 
-/// What the service stores as a call's number when the call came without one.
-const NO_NUMBER: [&str; 2] = ["Inbound SIP Caller", "Outbound Campaign Caller"];
+/// What the service stores as a call's number when the call came without one,
+/// in lower case: the words a carrier sends for a withheld number, and the
+/// service's own two. The same list as the service's own check for a withheld
+/// number; keep them equal.
+const NO_NUMBER: [&str; 9] = [
+    "anonymous",
+    "restricted",
+    "unknown",
+    "private",
+    "unavailable",
+    "withheld",
+    "blocked",
+    "inbound sip caller",
+    "outbound campaign caller",
+];
+
+/// Whether `value`, a call's own `from`, is no number.
+fn is_withheld(value: &str) -> bool {
+    let value = value.trim();
+    value.is_empty()
+        || NO_NUMBER
+            .iter()
+            .any(|word| value.eq_ignore_ascii_case(word))
+}
 
 /// The number a call came from, or `None` when it came without one. On a call
 /// that was placed it is the workspace's own.
 pub fn call_from(call: &CallSummary) -> Option<&str> {
-    call.from
-        .as_deref()
-        .filter(|from| !from.trim().is_empty() && !NO_NUMBER.contains(from))
+    call.from.as_deref().filter(|from| !is_withheld(from))
 }
 
 /// Who a call is with, as its title: the name, the number written for reading,
@@ -101,7 +121,7 @@ pub fn call_from(call: &CallSummary) -> Option<&str> {
 /// missing number is told from a contact of that name by the call's own `from`.
 pub fn caller_label(call: &CallSummary) -> String {
     let number = call.number.as_str();
-    let nobody = NO_NUMBER.contains(&number) && call.from.as_deref() == Some(number);
+    let nobody = call.from.as_deref() == Some(number) && is_withheld(number);
     placeholder_label(if nobody { "Unknown" } else { number }, l())
         .map_or_else(|| format_phone_number(number), str::to_owned)
 }
