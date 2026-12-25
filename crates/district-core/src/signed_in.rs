@@ -31,6 +31,7 @@ use crate::calls::{CallDetailScreen, CallLog};
 use crate::compose::COMPOSE_SLOTS;
 use crate::contacts::{BlockedScreen, ContactDetailScreen, ContactList, ContactsScreen};
 use crate::desk::{DeskQueue, DeskScreen, DeskSettingsView, DeskTicketScreen};
+use crate::desk_retry::DeskRetryKeys;
 use crate::devices::{Confirmation, DeviceRow, DevicesEvent, DevicesList, DevicesScreen};
 use crate::dialer::{DialerScreen, PendingDial};
 use crate::failure::FailureText;
@@ -130,6 +131,9 @@ pub struct SignedIn {
     pub desk_ticket: Option<DeskTicketScreen>,
     /// The help desk's settings form, while [`Route::DeskSettings`] shows.
     pub desk_settings: Option<DeskSettingsView>,
+    /// The keys of the desk writes not known to have landed. Here and not on
+    /// their screens: a ticket closed and opened again is still the same retry.
+    pub(crate) desk_retry: DeskRetryKeys,
     /// The support requests.
     pub support: SupportScreen,
     /// The open support request, while [`Route::SupportRequest`] shows.
@@ -258,6 +262,7 @@ impl SignedIn {
             desk: DeskScreen::default(),
             desk_ticket: None,
             desk_settings: None,
+            desk_retry: DeskRetryKeys::default(),
             support: SupportScreen::default(),
             support_request: None,
             rooms: RoomsScreen::default(),
@@ -585,6 +590,7 @@ impl SignedIn {
         self.desk = DeskScreen::default();
         self.desk_ticket = None;
         self.desk_settings = None;
+        self.desk_retry = DeskRetryKeys::default();
         self.support = SupportScreen::default();
         self.support_request = None;
         self.rooms = RoomsScreen::default();

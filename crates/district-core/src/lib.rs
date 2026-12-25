@@ -127,6 +127,7 @@ mod calls;
 mod compose;
 mod contacts;
 mod desk;
+mod desk_retry;
 mod devices;
 mod dialer;
 mod failure;

@@ -386,8 +386,7 @@ fn raising_a_ticket_sends_what_was_typed_once_with_a_key_of_its_own() {
         compose.failure.unwrap().message,
         "Enter a valid email address."
     );
-    // Each press is its own key: a second, different ticket is never taken for
-    // a repeat of the first.
+    // The same ticket again is a retry, and goes with the key it had.
     let effects = event(&mut model, DeskEvent::SubmitTicket);
     let [
         Effect::CreateDeskTicket {
@@ -397,7 +396,7 @@ fn raising_a_ticket_sends_what_was_typed_once_with_a_key_of_its_own() {
     else {
         panic!("{effects:?}");
     };
-    assert_ne!(*idempotency_key, first_key);
+    assert_eq!(*idempotency_key, first_key);
 
     let reads = model.update(Event::DeskTicketCreated {
         ticket: last_ticket(&effects),
@@ -1142,12 +1141,171 @@ fn a_ticket_opened_again_drops_the_answers_of_the_last_visit() {
         result: Ok(fixture("district-desk-ticket-reply.json")),
     });
     assert!(effects.is_empty());
+    assert_eq!(signed_in(&model).desk_ticket, before.desk_ticket);
+    assert_eq!(signed_in(&model).desk, before.desk);
+    let before = signed_in(&model).clone();
     let effects = model.update(Event::DeskTicketStatusSet {
         ticket: status,
         result: Ok(fixture("district-desk-ticket-status.json")),
     });
     assert!(effects.is_empty());
     assert_eq!(*signed_in(&model), before);
+}
+
+/// Writes `text` on the open ticket and sends it: the request's ticket and key.
+fn send_reply(model: &mut Model, text: &str) -> (Ticket, String) {
+    event(model, DeskEvent::EditReply(text.to_owned()));
+    let (ticket, _, key) = reply_sent(&event(model, DeskEvent::SendReply));
+    (ticket, key)
+}
+
+fn reply_failed(model: &mut Model, ticket: Ticket) {
+    model.update(Event::DeskReplied {
+        ticket,
+        result: Err(server_error()),
+    });
+}
+
+fn reply_landed(model: &mut Model, ticket: Ticket) {
+    model.update(Event::DeskReplied {
+        ticket,
+        result: Ok(fixture("district-desk-ticket-reply.json")),
+    });
+}
+
+/// Opens `ticket_id` and reads it.
+fn open_ticket(model: &mut Model, ticket_id: &str) {
+    let effects = model.update(Event::Navigate(Route::DeskTicket {
+        ticket_id: ticket_id.to_owned(),
+    }));
+    let mut answer: DeskTicketResponse = fixture("district-desk-ticket.json");
+    answer.ticket.id = ticket_id.to_owned();
+    model.update(Event::DeskTicketLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(answer),
+    });
+}
+
+/// A reply that failed may have landed, its answer lost: sent again it is the
+/// same one. Other words are another reply, and going back to the first ones is
+/// still a retry of those.
+#[test]
+fn a_reply_sent_again_keeps_its_key_until_it_lands() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, first) = send_reply(&mut model, "Thanks");
+    reply_failed(&mut model, ticket);
+    let (ticket, again) = send_reply(&mut model, " Thanks ");
+    assert_eq!(again, first);
+    reply_failed(&mut model, ticket);
+
+    let (ticket, other) = send_reply(&mut model, "Thank you");
+    assert_ne!(other, first);
+    reply_failed(&mut model, ticket);
+    let (ticket, back) = send_reply(&mut model, "Thanks");
+    assert_eq!(back, first);
+
+    // It landed, so the same words sent on purpose are a new reply, and the
+    // other one, which did not, keeps its key.
+    reply_landed(&mut model, ticket);
+    let (ticket, new) = send_reply(&mut model, "Thanks");
+    assert_ne!(new, first);
+    reply_landed(&mut model, ticket);
+    let (_, kept) = send_reply(&mut model, "Thank you");
+    assert_eq!(kept, other);
+}
+
+/// The key belongs to the ticket too: the same words on another ticket are
+/// another reply, and those written again on the first are still its retry.
+#[test]
+fn a_reply_keeps_its_key_over_a_visit_to_another_ticket() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, first) = send_reply(&mut model, "Thanks");
+    reply_failed(&mut model, ticket);
+    open_ticket(&mut model, "desk_ticket_waiting");
+    let (ticket, elsewhere) = send_reply(&mut model, "Thanks");
+    assert_ne!(elsewhere, first);
+    reply_landed(&mut model, ticket);
+    open_ticket(&mut model, TICKET);
+    let (_, again) = send_reply(&mut model, "Thanks");
+    assert_eq!(again, first);
+}
+
+/// A reply that lands after its ticket was left has landed: the same words
+/// later are a new reply. One sent again meanwhile is still on its way, and
+/// keeps the key until its own answer.
+#[test]
+fn a_reply_that_lands_after_its_ticket_was_left_gives_up_its_key() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, first) = send_reply(&mut model, "Thanks");
+    model.update(Event::Back);
+    reply_landed(&mut model, ticket);
+    open_ticket(&mut model, TICKET);
+    let (early, second) = send_reply(&mut model, "Thanks");
+    assert_ne!(second, first);
+
+    model.update(Event::Back);
+    open_ticket(&mut model, TICKET);
+    let (late, again) = send_reply(&mut model, "Thanks");
+    assert_eq!(again, second);
+    reply_landed(&mut model, early);
+    reply_failed(&mut model, late);
+    let (ticket, again) = send_reply(&mut model, "Thanks");
+    assert_eq!(again, second);
+    reply_landed(&mut model, ticket);
+    assert_ne!(send_reply(&mut model, "Thanks").1, second);
+}
+
+/// A ticket is raised under the same rules, also from a form closed and filled
+/// in again, and only in the workspace it was written for.
+#[test]
+fn a_ticket_raised_again_keeps_its_key_until_it_lands() {
+    let mut model = on_queue();
+    let raise = |model: &mut Model, subject: &str| {
+        event(model, DeskEvent::StartTicket);
+        event(
+            model,
+            DeskEvent::EditTicket(DeskTicketForm {
+                subject: subject.to_owned(),
+                message: "Which card?".to_owned(),
+                ..DeskTicketForm::default()
+            }),
+        );
+        match event(model, DeskEvent::SubmitTicket).as_slice() {
+            [
+                Effect::CreateDeskTicket {
+                    ticket,
+                    idempotency_key,
+                    ..
+                },
+            ] => (*ticket, idempotency_key.clone()),
+            other => panic!("{other:?}"),
+        }
+    };
+    let failed = |model: &mut Model, ticket: Ticket| {
+        model.update(Event::DeskTicketCreated {
+            ticket,
+            result: Err(server_error()),
+        });
+    };
+    let (ticket, first) = raise(&mut model, "Invoice");
+    failed(&mut model, ticket);
+    let (ticket, other) = raise(&mut model, "Refund");
+    assert_ne!(other, first);
+    failed(&mut model, ticket);
+    event(&mut model, DeskEvent::CancelTicket);
+    let (ticket, again) = raise(&mut model, "Invoice");
+    assert_eq!(again, first);
+    model.update(Event::DeskTicketCreated {
+        ticket,
+        result: Ok(fixture("district-desk-ticket-create.json")),
+    });
+    let (ticket, new) = raise(&mut model, "Invoice");
+    assert_ne!(new, first);
+    failed(&mut model, ticket);
+
+    model.update(Event::SelectWorkspace(CLIENT.to_owned()));
+    model.update(Event::Navigate(Route::Desk));
+    assert_ne!(raise(&mut model, "Invoice").1, new);
 }
 
 /// A change on a ticket the queue does not list leaves the queue as read: its

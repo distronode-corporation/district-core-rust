@@ -18,9 +18,10 @@
 //! Every change is one at a time, and each adopts what the service answers with
 //! rather than what it asked for: a reply moves a ticket to `waiting` unless it
 //! is resolved, and resolving stamps a time that any other state clears, both on
-//! the service. Raising a ticket and replying each carry an idempotency key
-//! minted for that one press, so a request the service received twice lands
-//! once.
+//! the service. Raising a ticket and replying each carry an idempotency key,
+//! kept for the same content until it is known to have landed, so a request the
+//! service received twice lands once, and so does one sent again because its
+//! answer was lost.
 //!
 //! The settings form sends only what changed, from the settings it read: the
 //! service merges field by field, so sending the whole form would write values
@@ -34,8 +35,8 @@ use district_model::{
     DeskTicketResponse, DeskTicketStatus, DeskTicketStatusResponse, DeskTicketSummary,
     DeskTicketsResponse,
 };
-use uuid::Uuid;
 
+use crate::desk_retry::{DeskRetryKeys, DeskWrite};
 use crate::failure::FailureText;
 use crate::model::{Effect, Slot, Ticket, Tickets};
 use crate::role::Capabilities;
@@ -573,16 +574,29 @@ impl SignedIn {
             | DeskEvent::EditTicket(_)
             | DeskEvent::SubmitTicket
             | DeskEvent::CancelTicket
-            | DeskEvent::DismissSubmitted => {
-                compose_event(&mut self.desk, event, workspace_id, tickets)
-            }
+            | DeskEvent::DismissSubmitted => compose_event(
+                &mut self.desk,
+                &mut self.desk_retry,
+                event,
+                workspace_id,
+                tickets,
+            ),
             DeskEvent::EditReply(_)
             | DeskEvent::SendReply
             | DeskEvent::SetStatus(_)
             | DeskEvent::DismissTicketFailures => self
                 .desk_ticket
                 .as_mut()
-                .map(|screen| ticket_event(screen, &capabilities, event, workspace_id, tickets))
+                .map(|screen| {
+                    ticket_event(
+                        screen,
+                        &mut self.desk_retry,
+                        &capabilities,
+                        event,
+                        workspace_id,
+                        tickets,
+                    )
+                })
                 .unwrap_or_default(),
             event => match self.desk_settings.as_mut() {
                 Some(DeskSettingsView::Ready(form)) => {
@@ -715,6 +729,9 @@ impl SignedIn {
         result: Result<DeskTicketCreateResponse, ApiError>,
         tickets: &mut Tickets,
     ) -> Next {
+        if result.is_ok() {
+            self.desk_retry.landed(ticket);
+        }
         if !tickets.accept(Slot::DeskCreate, ticket) {
             return stay();
         }
@@ -773,6 +790,11 @@ impl SignedIn {
         result: Result<DeskReplyResponse, ApiError>,
         tickets: &mut Tickets,
     ) -> Next {
+        // Also when the ticket was left meanwhile: the reply is in the thread,
+        // and the same words sent again are another one.
+        if result.is_ok() {
+            self.desk_retry.landed(ticket);
+        }
         let workspace_id = self.workspace_id();
         if let Some(screen) = self.desk_ticket.as_mut()
             && let DeskTicketView::Ready(detail) = &mut screen.ticket
@@ -870,6 +892,7 @@ fn turn_on(desk: &mut DeskScreen, workspace_id: String, tickets: &mut Tickets) -
 
 fn compose_event(
     desk: &mut DeskScreen,
+    retry: &mut DeskRetryKeys,
     event: DeskEvent,
     workspace_id: String,
     tickets: &mut Tickets,
@@ -885,13 +908,13 @@ fn compose_event(
         {
             compose.submitting = true;
             compose.failure = None;
+            let ticket = tickets.issue(Slot::DeskCreate);
+            let draft = compose.form.draft();
             return vec![Effect::CreateDeskTicket {
-                ticket: tickets.issue(Slot::DeskCreate),
+                ticket,
                 workspace_id,
-                draft: compose.form.draft(),
-                // One per press: a second, different ticket must never be
-                // swallowed as a repeat of the first.
-                idempotency_key: Uuid::new_v4().to_string(),
+                idempotency_key: retry.key(DeskWrite::Raise(draft.clone()), ticket),
+                draft,
             }];
         }
         // Not while the ticket is on its way: its answer belongs to the form.
@@ -904,6 +927,7 @@ fn compose_event(
 
 fn ticket_event(
     screen: &mut DeskTicketScreen,
+    retry: &mut DeskRetryKeys,
     capabilities: &Capabilities,
     event: DeskEvent,
     workspace_id: String,
@@ -915,12 +939,19 @@ fn ticket_event(
         DeskEvent::SendReply if controls.can_reply => {
             screen.sending = true;
             screen.send_failure = None;
+            let ticket = tickets.issue(Slot::DeskReply);
+            let ticket_id = screen.ticket_id.clone();
+            let message = screen.reply.trim().to_owned();
+            let write = DeskWrite::Reply {
+                ticket_id: ticket_id.clone(),
+                message: message.clone(),
+            };
             return vec![Effect::ReplyToDeskTicket {
-                ticket: tickets.issue(Slot::DeskReply),
+                ticket,
                 workspace_id,
-                ticket_id: screen.ticket_id.clone(),
-                message: screen.reply.trim().to_owned(),
-                idempotency_key: Uuid::new_v4().to_string(),
+                ticket_id,
+                message,
+                idempotency_key: retry.key(write, ticket),
             }];
         }
         DeskEvent::SetStatus(status)
