@@ -1219,17 +1219,22 @@ fn a_reply_sent_again_keeps_its_key_until_it_lands() {
 #[test]
 fn only_the_newest_unconfirmed_replies_keep_their_keys() {
     let mut model = on_ticket(AGENCY, "agency");
-    let keys: Vec<String> = (0..17)
+    let keys: Vec<String> = (0..16)
         .map(|n| {
             let (ticket, key) = send_reply(&mut model, &format!("Reply {n}"));
             reply_failed(&mut model, ticket);
             key
         })
         .collect();
-    let (ticket, second) = send_reply(&mut model, "Reply 1");
-    assert_eq!(second, keys[1]);
+    // Sent again, the oldest is the newest, and the one after it gives way.
+    for text in ["Reply 0", "Reply 16"] {
+        let (ticket, _) = send_reply(&mut model, text);
+        reply_failed(&mut model, ticket);
+    }
+    let (ticket, first) = send_reply(&mut model, "Reply 0");
+    assert_eq!(first, keys[0]);
     reply_failed(&mut model, ticket);
-    assert_ne!(send_reply(&mut model, "Reply 0").1, keys[0]);
+    assert_ne!(send_reply(&mut model, "Reply 1").1, keys[1]);
 }
 
 /// The key belongs to the ticket too: the same words on another ticket are

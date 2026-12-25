@@ -42,7 +42,7 @@ struct Unconfirmed {
     attempt: Ticket,
 }
 
-/// The open workspace's unconfirmed desk writes, the oldest first.
+/// The open workspace's unconfirmed desk writes, the latest sent last.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DeskRetryKeys(Vec<Unconfirmed>);
 
@@ -50,14 +50,16 @@ impl DeskRetryKeys {
     /// The key to send `write` with, as `attempt`: the one its earlier attempts
     /// had, or a new one.
     pub(crate) fn key(&mut self, write: DeskWrite, attempt: Ticket) -> String {
-        if let Some(held) = self.0.iter_mut().find(|held| held.write == write) {
-            held.attempt = attempt;
-            return held.key.clone();
-        }
-        let key = Uuid::new_v4().to_string();
-        if self.0.len() == KEPT {
-            self.0.remove(0);
-        }
+        let key = if let Some(at) = self.0.iter().position(|held| held.write == write) {
+            // Taken out and put last: it is the newest again, so a write on
+            // its way is never the one dropped.
+            self.0.remove(at).key
+        } else {
+            if self.0.len() == KEPT {
+                self.0.remove(0);
+            }
+            Uuid::new_v4().to_string()
+        };
         self.0.push(Unconfirmed {
             write,
             key: key.clone(),
