@@ -754,7 +754,9 @@ impl SignedIn {
         tickets: &mut Tickets,
     ) -> Next {
         match &result {
-            Ok(_) => self.desk_retry.landed(ticket),
+            Ok(_) => {
+                self.desk_retry.landed(ticket);
+            }
             Err(error) => {
                 self.desk_retry.failed(ticket, error);
                 self.desk_boxes_changed();
@@ -845,15 +847,16 @@ impl SignedIn {
     ) -> Next {
         // Also when the ticket was left meanwhile: the reply is in the thread,
         // and the same words sent again are another one.
-        let maybe_posted = match &result {
-            Ok(_) => {
-                self.desk_retry.landed(ticket);
-                false
-            }
+        let on_screen = self
+            .desk_ticket
+            .as_ref()
+            .is_some_and(|screen| self.desk_retry.is_reply_on(&screen.ticket_id, ticket));
+        let (maybe_posted, overtaken) = match &result {
+            Ok(_) => (true, self.desk_retry.landed(ticket)),
             Err(error) => {
                 let maybe_posted = self.desk_retry.failed(ticket, error);
                 self.desk_boxes_changed();
-                maybe_posted
+                (maybe_posted, false)
             }
         };
         let workspace_id = self.workspace_id();
@@ -865,7 +868,12 @@ impl SignedIn {
             match result {
                 Ok(answer) => {
                     screen.reply.clear();
-                    screen.last_notified = answer.notified;
+                    // A repeat of a reply older than the last one answered says
+                    // nothing about the email of that one, which is what shows.
+                    if !(answer.deduplicated && overtaken) {
+                        screen.last_notified = answer.notified;
+                        self.desk_retry.answered(answer.message.as_ref());
+                    }
                     match answer.ticket {
                         Some(moved) if !answer.deduplicated => {
                             patch_queue(&mut self.desk.queue, &moved);
@@ -898,6 +906,14 @@ impl SignedIn {
                 }
             }
             return Next::Stay(read_ticket_anew(screen, workspace_id, tickets));
+        }
+        // The ticket was closed and opened again meanwhile: what it shows may be
+        // from before the reply.
+        if on_screen
+            && maybe_posted
+            && let Some(screen) = self.desk_ticket.as_ref()
+        {
+            return Next::Stay(vec![read_ticket(screen, workspace_id, tickets)]);
         }
         stay()
     }

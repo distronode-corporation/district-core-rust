@@ -82,7 +82,8 @@ struct Unconfirmed {
     first_sent: Timestamp,
     /// The messages the ticket had at the first attempt.
     seen: HashSet<String>,
-    /// Whether a reply sent on the same ticket after the latest attempt landed.
+    /// Whether a reply sent on the same ticket later was answered after every
+    /// attempt that may have posted this one, so this one is the older.
     overtaken: bool,
 }
 
@@ -93,8 +94,8 @@ pub(crate) struct Posted {
     pub(crate) latest: bool,
     /// The one still in the box.
     pub(crate) in_box: bool,
-    /// One sent after every reply that was answered, so what is known of the
-    /// last answer is not about it.
+    /// One the thread has after the reply last answered, so what is known of
+    /// that answer is not about the latest reply.
     pub(crate) after_answered: bool,
 }
 
@@ -138,7 +139,12 @@ impl Unconfirmed {
 
 /// The open workspace's unconfirmed desk writes, the latest sent last.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct DeskRetryKeys(Vec<Unconfirmed>);
+pub(crate) struct DeskRetryKeys {
+    held: Vec<Unconfirmed>,
+    /// The message of the reply last answered on the open ticket, when the
+    /// answer had it: the one whose email outcome is shown.
+    answered: Option<String>,
+}
 
 impl DeskRetryKeys {
     /// The key to send `write` with at `now`, as `attempt`: the one its earlier
@@ -153,20 +159,21 @@ impl DeskRetryKeys {
         // Taken out and put last: it is the newest again, so a write on its way
         // is never the one dropped.
         let held = self
-            .0
+            .held
             .iter()
             .position(|held| held.write == write)
-            .map(|at| self.0.remove(at))
+            .map(|at| self.held.remove(at))
             .filter(|held| held.is_kept(now));
-        if self.0.len() == KEPT {
-            self.0.remove(0);
+        if self.held.len() == KEPT {
+            self.held.remove(0);
         }
         let sent = match held {
+            // An attempt still on its way may post it, whatever becomes of this one.
             Some(held) => Unconfirmed {
                 attempt,
+                maybe_posted: held.maybe_posted || held.sending,
                 sending: true,
                 left: None,
-                overtaken: false,
                 ..held
             },
             None => Unconfirmed {
@@ -182,18 +189,30 @@ impl DeskRetryKeys {
             },
         };
         let key = sent.key.clone();
-        self.0.push(sent);
+        self.held.push(sent);
         key
+    }
+
+    /// Whether `attempt` is the latest one of a reply on `ticket_id`.
+    pub(crate) fn is_reply_on(&self, ticket_id: &str, attempt: Ticket) -> bool {
+        self.held.iter().any(|held| {
+            held.attempt == attempt
+                && matches!(&held.write, DeskWrite::Reply { ticket_id: on, .. } if on == ticket_id)
+        })
     }
 
     /// `attempt` failed with `error`. Whether this write may have been posted
     /// all the same, by this attempt or an earlier one.
     pub(crate) fn failed(&mut self, attempt: Ticket, error: &ApiError) -> bool {
-        let Some(held) = self.0.iter_mut().find(|held| held.attempt == attempt) else {
+        let Some(held) = self.held.iter_mut().find(|held| held.attempt == attempt) else {
             return false;
         };
         held.sending = false;
-        held.maybe_posted |= may_have_landed(error);
+        if may_have_landed(error) {
+            held.maybe_posted = true;
+            // This attempt may be the one that posted it, after the other reply.
+            held.overtaken = false;
+        }
         held.maybe_posted
     }
 
@@ -201,7 +220,7 @@ impl DeskRetryKeys {
     /// has left its box, and one that is in it again while it is still a retry
     /// has not. One that comes back later stays another write.
     pub(crate) fn boxes_hold(&mut self, boxes: &[DeskWrite], now: Timestamp) {
-        for held in &mut self.0 {
+        for held in &mut self.held {
             if held.sending {
                 continue;
             }
@@ -224,7 +243,9 @@ impl DeskRetryKeys {
         now: Timestamp,
     ) -> Posted {
         let mut posted = Posted::default();
-        self.0.retain(|held| {
+        let place = |id: &str| thread.iter().position(|message| message.id == id);
+        let answered = self.answered.as_deref().and_then(place);
+        self.held.retain(|held| {
             let DeskWrite::Reply {
                 ticket_id: on,
                 message,
@@ -235,12 +256,15 @@ impl DeskRetryKeys {
             if on != ticket_id {
                 return true;
             }
-            let landed =
-                !held.sending && held.maybe_posted && thread.iter().any(|m| held.is(message, m));
+            let found = thread
+                .iter()
+                .position(|m| held.is(message, m))
+                .filter(|_| !held.sending && held.maybe_posted);
+            let landed = found.is_some();
             // The writes are in the order sent, so the last one here decides.
             posted.latest = landed;
             posted.in_box |= landed && message == reply && held.is_kept(now);
-            posted.after_answered |= landed && !held.overtaken;
+            posted.after_answered |= found > answered;
             !landed
         });
         posted
@@ -248,14 +272,22 @@ impl DeskRetryKeys {
 
     /// `attempt` landed, so the next write is new even when it says the same.
     /// An earlier attempt landing changes nothing: the latest is still on its
-    /// way with the same key, and its answer can yet be lost.
-    pub(crate) fn landed(&mut self, attempt: Ticket) {
-        if let Some(at) = self.0.iter().position(|held| held.attempt == attempt) {
-            let landed = self.0.remove(at).write;
-            for earlier in &mut self.0[..at] {
-                earlier.overtaken |= earlier.write.same_ticket(&landed);
-            }
+    /// way with the same key, and its answer can yet be lost. Whether a reply
+    /// answered before this one was posted after it, if this is a repeat.
+    pub(crate) fn landed(&mut self, attempt: Ticket) -> bool {
+        let Some(at) = self.held.iter().position(|held| held.attempt == attempt) else {
+            return false;
+        };
+        let landed = self.held.remove(at);
+        for earlier in &mut self.held[..at] {
+            earlier.overtaken |= earlier.write.same_ticket(&landed.write);
         }
+        landed.overtaken
+    }
+
+    /// What is shown of the last answer is about `message`, from here on.
+    pub(crate) fn answered(&mut self, message: Option<&DeskMessage>) {
+        self.answered = message.map(|message| message.id.clone());
     }
 }
 
@@ -333,7 +365,7 @@ mod tests {
         keys.boxes_hold(&[], at(60_500));
         keys.boxes_hold(&[thanks()], at(60_601));
         assert_ne!(send(&mut keys, at(60_602)).1, first);
-        assert_eq!(keys.0.len(), 1);
+        assert_eq!(keys.held.len(), 1);
     }
 
     /// Only the team's own message, with these words, on this ticket, that was
@@ -359,10 +391,10 @@ mod tests {
         ] {
             assert_eq!(keys.settle(ticket_id, &[other], "Thanks!", at(3)), none);
         }
-        assert_eq!(keys.0.len(), 1);
+        assert_eq!(keys.held.len(), 1);
         let found = keys.settle("t-1", &[posted], "Thanks!", at(3));
         assert!(found.latest && found.in_box);
-        assert!(keys.0.is_empty());
+        assert!(keys.held.is_empty());
     }
 
     /// A ticket whose answer was lost is not looked for in another ticket's thread:
@@ -385,7 +417,7 @@ mod tests {
         let thread = [message("m-2", "team", "Thanks!", at(1))];
         let found = keys.settle("t-1", &thread, "Thanks!", at(2));
         assert_eq!(found, Posted::default());
-        assert_eq!(keys.0.len(), 1);
+        assert_eq!(keys.held.len(), 1);
     }
 
     /// A refused reply was not posted, so the same words in the thread are a
@@ -406,6 +438,23 @@ mod tests {
         assert!(fail(&mut keys, lost()));
         assert!(fail(&mut keys, refused()));
         assert!(keys.settle("t-1", &thread, "Thanks!", at(2)).latest);
+    }
+
+    /// An attempt on its way when the same reply is sent again may post it, so
+    /// the reply is looked for even when the second attempt was never sent.
+    #[test]
+    fn an_attempt_on_its_way_may_post_a_reply_sent_again() {
+        let mut tickets = Tickets::default();
+        let mut keys = DeskRetryKeys::default();
+        let first = tickets.issue(Slot::DeskReply);
+        keys.key(thanks(), first, &[], at(0));
+        let second = tickets.issue(Slot::DeskReply);
+        keys.key(thanks(), second, &[], at(1));
+        keys.landed(first);
+        assert!(keys.failed(second, &refused()));
+        let thread = [message("m-2", "team", "Thanks!", at(1))];
+        assert!(keys.settle("t-1", &thread, "Thanks!", at(2)).in_box);
+        assert!(keys.held.is_empty());
     }
 
     /// Words that left the box long ago and were typed again on purpose stay in
