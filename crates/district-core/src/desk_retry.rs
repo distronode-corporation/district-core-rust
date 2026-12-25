@@ -36,7 +36,7 @@ const KEPT_FOR: SignedDuration = SignedDuration::from_mins(10);
 
 /// The refusal of a repeat whose first attempt is still being saved: not known
 /// to be posted yet, and not refused either.
-const SAVE_IN_PROGRESS: &str = "desk_save_in_progress";
+const STILL_OPENING: &str = "ticket_opening";
 
 /// How far this device's clock may run ahead of the service's.
 const CLOCK_SLACK: SignedDuration = SignedDuration::from_mins(1);
@@ -88,7 +88,7 @@ pub(crate) struct Posted {
 /// refusal, and a request never sent, were not.
 fn may_have_landed(error: &ApiError) -> bool {
     match error {
-        ApiError::Conflict(detail) => detail.code.as_deref() == Some(SAVE_IN_PROGRESS),
+        ApiError::Conflict(detail) => detail.code.as_deref() == Some(STILL_OPENING),
         ApiError::Envelope { status, .. } => *status >= 500,
         ApiError::Server { .. }
         | ApiError::Redirect { .. }
@@ -395,7 +395,7 @@ mod tests {
                 ..ErrorDetail::default()
             })
         };
-        assert!(may_have_landed(&conflict(Some("desk_save_in_progress"))));
+        assert!(may_have_landed(&conflict(Some("ticket_opening"))));
         assert!(!may_have_landed(&conflict(Some("desk_disabled"))));
         assert!(!may_have_landed(&conflict(None)));
         assert!(!may_have_landed(
