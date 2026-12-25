@@ -35,6 +35,7 @@ use district_model::{
     DeskTicketResponse, DeskTicketStatus, DeskTicketStatusResponse, DeskTicketSummary,
     DeskTicketsResponse,
 };
+use jiff::Timestamp;
 
 use crate::desk_retry::{DeskRetryKeys, DeskWrite};
 use crate::failure::FailureText;
@@ -729,8 +730,9 @@ impl SignedIn {
         result: Result<DeskTicketCreateResponse, ApiError>,
         tickets: &mut Tickets,
     ) -> Next {
-        if result.is_ok() {
-            self.desk_retry.landed(ticket);
+        match result {
+            Ok(_) => self.desk_retry.landed(ticket),
+            Err(_) => self.desk_retry.failed(ticket, Timestamp::now()),
         }
         if !tickets.accept(Slot::DeskCreate, ticket) {
             return stay();
@@ -770,11 +772,23 @@ impl SignedIn {
         {
             match (result, &mut screen.ticket) {
                 (Ok(answer), view) => {
+                    // A reply that failed and is in the thread was posted, its
+                    // answer lost: it is not there to be sent again.
+                    if self.desk_retry.settle(
+                        &screen.ticket_id,
+                        &answer.ticket.messages,
+                        screen.reply.trim(),
+                    ) {
+                        screen.reply.clear();
+                        screen.send_failure = None;
+                    }
                     *view = DeskTicketView::Ready(Box::new(answer.ticket));
                     screen.refresh_failure = None;
                 }
                 (Err(error), DeskTicketView::Ready(_)) => {
-                    screen.refresh_failure = Some(FailureText::from_api_error(&error));
+                    // The failed reply this read followed already says the same.
+                    screen.refresh_failure = Some(FailureText::from_api_error(&error))
+                        .filter(|failure| screen.send_failure.as_ref() != Some(failure));
                 }
                 (Err(error), view) => {
                     *view = DeskTicketView::Failed(FailureText::from_api_error(&error));
@@ -792,8 +806,9 @@ impl SignedIn {
     ) -> Next {
         // Also when the ticket was left meanwhile: the reply is in the thread,
         // and the same words sent again are another one.
-        if result.is_ok() {
-            self.desk_retry.landed(ticket);
+        match result {
+            Ok(_) => self.desk_retry.landed(ticket),
+            Err(_) => self.desk_retry.failed(ticket, Timestamp::now()),
         }
         let workspace_id = self.workspace_id();
         if let Some(screen) = self.desk_ticket.as_mut()
@@ -823,7 +838,11 @@ impl SignedIn {
                         }
                     }
                 }
-                Err(error) => screen.send_failure = Some(FailureText::from_api_error(&error)),
+                // It may have been posted all the same; the thread tells.
+                Err(error) => {
+                    screen.send_failure = Some(FailureText::from_api_error(&error));
+                    return Next::Stay(vec![read_ticket(screen, workspace_id, tickets)]);
+                }
             }
         }
         stay()
@@ -913,7 +932,12 @@ fn compose_event(
             return vec![Effect::CreateDeskTicket {
                 ticket,
                 workspace_id,
-                idempotency_key: retry.key(DeskWrite::Raise(draft.clone()), ticket),
+                idempotency_key: retry.key(
+                    DeskWrite::Raise(draft.clone()),
+                    ticket,
+                    &[],
+                    Timestamp::now(),
+                ),
                 draft,
             }];
         }
@@ -946,12 +970,15 @@ fn ticket_event(
                 ticket_id: ticket_id.clone(),
                 message: message.clone(),
             };
+            let thread = screen
+                .detail()
+                .map_or(&[][..], |detail| detail.messages.as_slice());
             return vec![Effect::ReplyToDeskTicket {
                 ticket,
                 workspace_id,
                 ticket_id,
                 message,
-                idempotency_key: retry.key(write, ticket),
+                idempotency_key: retry.key(write, ticket, thread, Timestamp::now()),
             }];
         }
         DeskEvent::SetStatus(status)

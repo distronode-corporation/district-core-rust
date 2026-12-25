@@ -1237,6 +1237,76 @@ fn only_the_newest_unconfirmed_replies_keep_their_keys() {
     assert_ne!(send_reply(&mut model, "Reply 1").1, keys[1]);
 }
 
+/// Fails the reply `ticket` and answers the read of the thread that follows.
+fn reply_lost(
+    model: &mut Model,
+    ticket: Ticket,
+    thread: Result<DeskTicketResponse, district_api::ApiError>,
+) {
+    let effects = model.update(Event::DeskReplied {
+        ticket,
+        result: Err(server_error()),
+    });
+    let [Effect::LoadDeskTicket { ticket, .. }] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    model.update(Event::DeskTicketLoaded {
+        ticket: *ticket,
+        result: thread,
+    });
+}
+
+/// The thread as recorded, with a reply of the team's posted now.
+fn thread_with(id: &str, body: &str) -> DeskTicketResponse {
+    let mut answer: DeskTicketResponse = fixture("district-desk-ticket.json");
+    let mut posted = answer.ticket.messages[0].clone();
+    posted.id = id.to_owned();
+    posted.author_type = "team".to_owned();
+    posted.body = body.to_owned();
+    posted.created_at = jiff::Timestamp::now().to_string();
+    answer.ticket.messages.push(posted);
+    answer
+}
+
+/// A reply whose answer was lost is looked for in the thread. Found, it is no
+/// longer there to be sent again, and the same words later are a new reply: with
+/// the old key the service would drop them, and answer as if they were sent.
+#[test]
+fn a_lost_reply_found_in_the_thread_is_sent() {
+    let mut model = on_ticket(AGENCY, "agency");
+    let (ticket, first) = send_reply(&mut model, " Thanks ");
+    reply_lost(&mut model, ticket, Ok(thread_with("m-new", "Thanks")));
+    let screen = ticket_screen(&model);
+    assert_eq!(screen.reply, "");
+    assert_eq!(screen.send_failure, None);
+    assert_eq!(
+        screen.detail().unwrap().messages.last().unwrap().id,
+        "m-new"
+    );
+    let (ticket, new) = send_reply(&mut model, "Thanks");
+    assert_ne!(new, first);
+
+    // Not found, or not read, it stays to be sent again, and is said to have
+    // failed only once.
+    reply_lost(&mut model, ticket, Ok(thread_with("m-new", "Thanks")));
+    assert_eq!(ticket_screen(&model).reply, "Thanks");
+    assert!(ticket_screen(&model).send_failure.is_some());
+    let (ticket, again) = send_reply(&mut model, "Thanks");
+    assert_eq!(again, new);
+    reply_lost(&mut model, ticket, Err(server_error()));
+    let screen = ticket_screen(&model);
+    assert_eq!(screen.reply, "Thanks");
+    assert!(screen.send_failure.is_some() && screen.refresh_failure.is_none());
+    // What was typed since is kept, whatever the thread shows.
+    event(&mut model, DeskEvent::EditReply("Thank you".to_owned()));
+    let effects = model.update(Event::Refresh);
+    model.update(Event::DeskTicketLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(thread_with("m-newer", "Thanks")),
+    });
+    assert_eq!(ticket_screen(&model).reply, "Thank you");
+}
+
 /// The key belongs to the ticket too: the same words on another ticket are
 /// another reply, and those written again on the first are still its retry.
 #[test]
