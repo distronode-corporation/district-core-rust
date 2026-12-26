@@ -1,7 +1,7 @@
 {
-  "signed_off_by": "Sean Dean (sign-off 2026-11-22 for 14.0.0: 252 strings, 242 new and 10 changed; 213 for the setup wizard, 27 API error codes from the website, 2 for the offline banner, 3 on the overview's setup card, 6 wire labels and member_phone_business_number)",
-  "release": "v14.0.0",
-  "commit": "72e6a5ab36904357572f6f088c96a71687b36e72",
+  "signed_off_by": "Sean Dean (sign-off 2026-12-26 for 14.1.0: 1 string, new since 14.0.0: booking.already_over)",
+  "release": "v14.1.0",
+  "commit": "d63cdbf337c6cbbd15305749d180271b282020e9",
   "catalogs": [
     {
       "path": "crates/district-l10n/catalog/api_errors.toml",
@@ -17,7 +17,7 @@
     },
     {
       "path": "crates/district-l10n/catalog/scheduling.toml",
-      "sha256": "a541eaf69f3d8dd26f7f4d73e69f1aa95cf59e31b1b1aa1dd2bde453ee919a5a"
+      "sha256": "8c73402b0e5ea1d49d2ebef2ef185750d790c4d219c0b164f71d27aedfa19642"
     },
     {
       "path": "crates/district-l10n/catalog/setup.toml",
