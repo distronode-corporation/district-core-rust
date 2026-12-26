@@ -10,8 +10,9 @@
 //! being listed. So once the newest page has landed, the pages under it are
 //! read here, up to the first one older than any call in progress can be.
 //!
-//! What was known stays listed until a read says otherwise: pages still on
-//! their way, or one that failed, take no call off the list.
+//! What was known stays listed until a read or an event says otherwise, or the
+//! call is too old. Not being in a read is no proof: the read may have been sent
+//! before the call began, or be only half done, or have failed.
 
 use std::collections::BTreeSet;
 
@@ -71,27 +72,29 @@ pub(crate) struct LiveCalls {
 
 impl LiveCalls {
     /// Lists the calls in progress among those read, the newest page's copy of
-    /// a call winning. With `whole` false, as the read is not finished, the
-    /// known ones it does not have stay for as long as they can be in progress.
-    fn list(&mut self, whole: bool) {
+    /// a call winning. The known ones it does not have stay for as long as they
+    /// can be in progress.
+    fn list(&mut self) {
         let now = Timestamp::now();
         let read = self.newest.iter().chain(&self.read);
-        let over = read.filter(|call| is_over(&call.status));
+        let over = read.clone().filter(|call| is_over(&call.status));
         self.ended.extend(over.map(|call| call.id.clone()));
         let mut seen = BTreeSet::new();
-        let known = std::mem::take(&mut self.calls);
-        let known = known
-            .into_iter()
-            .filter(|call| !whole && !is_old(call, now));
-        self.calls = self
-            .newest
-            .iter()
-            .chain(&self.read)
-            .cloned()
-            .chain(known)
-            .filter(|call| seen.insert(call.id.clone()))
-            .filter(|call| is_live(&call.status) && !self.ended.contains(&call.id))
-            .collect();
+        let read = read.filter(|call| seen.insert(call.id.clone()));
+        let live = read.filter(|call| is_live(&call.status) && !self.ended.contains(&call.id));
+        let live = live.cloned().collect();
+        for call in std::mem::replace(&mut self.calls, live) {
+            if !seen.contains(&call.id) && !is_old(&call, now) {
+                self.place(call);
+            }
+        }
+    }
+
+    /// Puts `call` on the list, above the first one that is older.
+    fn place(&mut self, call: CallSummary) {
+        let older = |known: &CallSummary| known.created_at < call.created_at;
+        let at = self.calls.iter().position(older);
+        self.calls.insert(at.unwrap_or(self.calls.len()), call);
     }
 
     /// Takes the calls that `page`, an older one of the log, has as over off the
@@ -106,10 +109,7 @@ impl LiveCalls {
             if known || self.ended.contains(&call.id) || is_old(call, now) {
                 continue;
             }
-            let older = |known: &CallSummary| known.created_at < call.created_at;
-            let at = self.calls.iter().position(older);
-            self.calls
-                .insert(at.unwrap_or(self.calls.len()), call.clone());
+            self.place(call.clone());
         }
     }
 
@@ -169,10 +169,10 @@ impl SignedIn {
         if whole {
             tickets.cancel(Slot::LiveCalls);
             live.start();
-            live.list(true);
+            live.list();
             return Vec::new();
         }
-        live.list(false);
+        live.list();
         if !shown {
             live.left = true;
             return Vec::new();
@@ -225,7 +225,7 @@ impl SignedIn {
                 let whole = reaches_the_end(&page, PAGE_SIZE, Timestamp::now());
                 live.read.extend(page);
                 live.pages += 1;
-                live.list(whole);
+                live.list();
                 if !whole && !shown {
                     // Left half read: it is read again on coming back.
                     tickets.cancel(Slot::LiveCalls);
@@ -239,7 +239,7 @@ impl SignedIn {
             }
             // The next read of the log asks again, as does coming back.
             Err(_) => {
-                live.list(false);
+                live.list();
                 live.left = true;
             }
         }

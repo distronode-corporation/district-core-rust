@@ -512,6 +512,36 @@ fn a_call_in_progress_found_by_reading_on_is_listed() {
     assert_eq!(in_progress(&model), ["top", "found", "deep", "last"]);
 }
 
+/// A call in progress found by reading on, while a read sent before it began is
+/// on its way: that read does not have it, and takes it off the list neither
+/// half done nor at its end. It keeps its place among the calls found there.
+#[test]
+fn a_read_sent_before_a_call_began_does_not_take_it_off_the_list() {
+    let (mut model, reading) = on_busy_log(ended("a", 25));
+    let effects = load_more(&mut model);
+    page(
+        &mut model,
+        &effects,
+        vec![started("found", "in-progress", 100)],
+    );
+    assert_eq!(in_progress(&model), ["found"]);
+    let mut under = ended("b", 99);
+    under.push(started("deep", "in-progress", 200));
+    let effects = page(&mut model, &reading, under);
+    assert_eq!(in_progress(&model), ["found", "deep"], "half done");
+    assert!(page(&mut model, &effects, ended("c", 3)).is_empty());
+    assert_eq!(in_progress(&model), ["found", "deep"], "at its end");
+
+    let effects = model.update(Event::Refresh);
+    let effects = page(&mut model, &effects, ended("a", 25));
+    page(
+        &mut model,
+        &effects,
+        vec![started("found", "completed", 100)],
+    );
+    assert_eq!(in_progress(&model), ["deep"], "a read that has it as over");
+}
+
 /// More calls than are read at most: a call known from before stays listed when
 /// the read does not get to it, until it is too old to be in progress.
 #[test]
