@@ -438,8 +438,8 @@ fn an_older_copy_of_a_call_does_not_undo_its_end() {
     assert!(in_progress(&model).is_empty());
 }
 
-/// An update that says how a call ended takes it off the list, though the read
-/// that follows fails. Any other update does not.
+/// An update that says how a call ended takes it off the list at once. Any
+/// other update does not.
 #[test]
 fn an_update_that_ends_a_call_takes_it_off_the_list() {
     let mut newest = ended("a", 2);
@@ -467,6 +467,49 @@ fn an_update_that_ends_a_call_takes_it_off_the_list() {
     }
     model.update(update(json!({ "status": "no-answer" })));
     assert!(in_progress(&model).is_empty());
+}
+
+/// The newest page can answer after a page under it that was asked for later.
+/// A call that ended in between stays over in the log.
+#[test]
+fn a_late_newest_page_does_not_undo_a_calls_end() {
+    let mut newest = ended("a", 24);
+    newest.push(started("one", "in-progress", 100));
+    let (mut model, reading) = on_busy_log(newest.clone());
+    let late = model.update(Event::Refresh);
+    page(&mut model, &reading, vec![started("one", "completed", 100)]);
+    page(&mut model, &late, newest);
+    let held = rows(&model).calls.iter().find(|row| row.id == "one");
+    assert_eq!(held.unwrap().status, "completed");
+    assert_eq!(ids(&model).len(), 25);
+    assert!(in_progress(&model).is_empty());
+}
+
+/// The read of the pages failed. A call in progress that the log then shows
+/// further down is listed, in its place, but none that ended or is too old.
+#[test]
+fn a_call_in_progress_found_by_reading_on_is_listed() {
+    let mut newest = ended("a", 24);
+    newest.insert(0, started("top", "in-progress", 1));
+    let (mut model, effects) = on_busy_log(newest);
+    let mut known = vec![started("deep", "in-progress", 200)];
+    known.extend(ended("b", 99));
+    let effects = page(&mut model, &effects, known);
+    model.update(Event::CallsLoaded {
+        ticket: last_ticket(&effects),
+        result: Err(server_error()),
+    });
+    call_event(&mut model, TelemetryEventType::CallEnded, "gone");
+    let effects = load_more(&mut model);
+    let more = vec![
+        started("found", "ringing", 100),
+        started("gone", "in-progress", 101),
+        started("deep", "in-progress", 200),
+        started("last", "in-progress", 201),
+        started("old", "in-progress", 5 * 60),
+    ];
+    page(&mut model, &effects, more);
+    assert_eq!(in_progress(&model), ["top", "found", "deep", "last"]);
 }
 
 /// More calls than are read at most: a call known from before stays listed when

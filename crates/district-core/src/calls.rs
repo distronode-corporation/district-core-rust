@@ -517,8 +517,9 @@ fn first_page_loaded(
 /// Puts the newest page on top of what is held, the fresh copy of each call
 /// winning (a call's status changes as it goes). A page that shares no call
 /// with what is held means more calls came in than a page holds, so the log
-/// starts again from it rather than leave a gap in the middle.
-fn merge_first_page(rows: &mut CallRows, page: Vec<CallSummary>, tickets: &mut Tickets) {
+/// starts again from it rather than leave a gap in the middle. A call held as
+/// over stays so, as in [`CallLog::take_fresh`].
+fn merge_first_page(rows: &mut CallRows, mut page: Vec<CallSummary>, tickets: &mut Tickets) {
     rows.paging.refreshing = false;
     rows.paging.refresh_failure = None;
     let fresh: BTreeSet<String> = page.iter().map(|call| call.id.clone()).collect();
@@ -526,6 +527,12 @@ fn merge_first_page(rows: &mut CallRows, page: Vec<CallSummary>, tickets: &mut T
         tickets.cancel(Slot::CallLogMore);
         *rows = CallRows::first(page);
         return;
+    }
+    for call in page.iter_mut().filter(|call| !is_over(&call.status)) {
+        let mut held = rows.calls.iter().filter(|held| held.id == call.id);
+        if let Some(held) = held.find(|held| is_over(&held.status)) {
+            call.clone_from(held);
+        }
     }
     let received = page.len();
     let older = std::mem::take(&mut rows.calls)

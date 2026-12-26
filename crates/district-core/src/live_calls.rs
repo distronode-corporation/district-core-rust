@@ -95,11 +95,22 @@ impl LiveCalls {
     }
 
     /// Takes the calls that `page`, an older one of the log, has as over off the
-    /// list.
+    /// list, and puts those in progress on it that the read did not get to.
     pub(crate) fn older_page(&mut self, page: &[CallSummary]) {
         let over = page.iter().filter(|call| is_over(&call.status));
         self.ended.extend(over.map(|call| call.id.clone()));
         self.calls.retain(|call| !self.ended.contains(&call.id));
+        let now = Timestamp::now();
+        for call in page.iter().filter(|call| is_live(&call.status)) {
+            let known = self.calls.iter().any(|known| known.id == call.id);
+            if known || self.ended.contains(&call.id) || is_old(call, now) {
+                continue;
+            }
+            let older = |known: &CallSummary| known.created_at < call.created_at;
+            let at = self.calls.iter().position(older);
+            self.calls
+                .insert(at.unwrap_or(self.calls.len()), call.clone());
+        }
     }
 
     /// Starts a read from the log's newest page.
