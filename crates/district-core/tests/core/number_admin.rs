@@ -277,6 +277,7 @@ fn reapplying_routing_goes_at_once_and_may_always_be_tried_again() {
     ));
     assert_eq!(call, NumberCall::Configure(OWN.to_owned()));
     assert!(admin(&model).number_write.is_running());
+    assert!(!admin(&model).number_write.is_armed());
     assert_eq!(admin(&model).number_written.as_deref(), Some(OWN));
     assert!(numbers(&mut model, NumberAdminEvent::Configure(OWN.to_owned())).is_empty());
     answer(&mut model, ticket, Err(server_error()));
@@ -296,6 +297,7 @@ fn reapplying_routing_goes_at_once_and_may_always_be_tried_again() {
         admin(&model).number_write.notice(),
         Some("Routing reapplied.")
     );
+    assert!(admin(&model).number_write.is_armed());
 }
 
 #[test]
@@ -402,6 +404,16 @@ fn a_release_that_may_have_happened_is_not_offered_again() {
     assert_eq!(admin(&model).number_write.unrepeatable_note(), None);
     numbers(&mut model, NumberAdminEvent::AskRelease(OWN.to_owned()));
     assert!(signed_in(&model).can_confirm_number_write());
+
+    // A partial list that still names the number opens it too.
+    let mut model = on_numbers(AGENCY, "agency");
+    let ticket = releasing(&mut model);
+    answer(&mut model, ticket, Err(server_error()));
+    let effects = model.update(Event::Refresh);
+    let mut held: OwnedNumbersResponse = fixture("district-provider-numbers.json");
+    held.partial = true;
+    owned(&mut model, &effects, Ok(held));
+    assert!(!holds(&model).number(OWN));
 
     // A whole list without the number: it was released. A partial one proves
     // nothing, so the number stays held back.
@@ -700,9 +712,18 @@ fn a_sip_trunk_is_created_from_a_complete_form_and_read_back() {
     assert_eq!(admin(&model).sip_form, typed);
 
     // One whose answer was lost waits for a read of the trunks, and holds back
-    // nothing else.
+    // nothing else. A read asked for before the answer was lost opens nothing.
+    let trunks = || {
+        Ok(NumberAnswer::SipTrunks(SipTrunksResponse {
+            success: true,
+            trunks: vec![trunk()],
+        }))
+    };
     let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::CreateSipTrunk));
+    let [_, early, _] = carrier_reads(&model.update(Event::Refresh));
     answer(&mut model, ticket, Err(server_error()));
+    answer(&mut model, early, trunks());
+    assert!(!admin(&model).carrier_write.is_armed());
     assert!(holds(&model).sip_trunk());
     assert!(!holds(&model).verify());
     assert!(numbers(&mut model, NumberAdminEvent::CreateSipTrunk).is_empty());
@@ -712,14 +733,7 @@ fn a_sip_trunk_is_created_from_a_complete_form_and_read_back() {
     answer(&mut model, sip, Err(server_error()));
     assert!(holds(&model).sip_trunk());
     let [_, sip, _] = carrier_reads(&model.update(Event::Refresh));
-    answer(
-        &mut model,
-        sip,
-        Ok(NumberAnswer::SipTrunks(SipTrunksResponse {
-            success: true,
-            trunks: vec![trunk()],
-        })),
-    );
+    answer(&mut model, sip, trunks());
     assert!(!holds(&model).sip_trunk());
     assert!(admin(&model).carrier_write.is_armed());
     called(&numbers(&mut model, NumberAdminEvent::CreateSipTrunk));
@@ -751,7 +765,10 @@ fn the_passcode_sender_is_set_once_and_its_answer_adopted() {
     );
     assert_eq!(admin(&model).verify, VerifyService::Ready { enabled: true });
     let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::SetVerify(false)));
+    // Asked for before the answer was lost: it opens nothing.
+    let [_, _, early] = carrier_reads(&model.update(Event::Refresh));
     answer(&mut model, ticket, Err(server_error()));
+    answer(&mut model, early, Ok(sender(true)));
     assert!(!admin(&model).carrier_write.is_armed());
     assert!(holds(&model).verify());
     assert!(numbers(&mut model, NumberAdminEvent::SetVerify(false)).is_empty());

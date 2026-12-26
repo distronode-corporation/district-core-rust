@@ -395,7 +395,8 @@ mod tests {
         }
         assert_eq!(keys.held.len(), 1);
         let found = keys.settle("t-1", &[posted], "Thanks!", at(3));
-        assert!(found.latest && found.in_box);
+        assert!(found.latest);
+        assert!(found.in_box);
         assert!(keys.held.is_empty());
     }
 
@@ -499,7 +500,8 @@ mod tests {
         keys.boxes_hold(&[], at(1));
         let thread = [message("m-2", "team", "Thanks!", at(0))];
         let found = keys.settle("t-1", &thread, "Thanks!", at(602));
-        assert!(found.latest && !found.in_box);
+        assert!(found.latest);
+        assert!(!found.in_box);
     }
 
     /// Only a failure that leaves the outcome open counts as maybe posted.

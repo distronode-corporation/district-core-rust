@@ -131,8 +131,8 @@ impl NumberHolds {
         self.held.contains(hold)
     }
 
-    pub(crate) fn hold(&mut self, hold: Hold) {
-        self.held.insert(hold);
+    pub(crate) fn hold(&mut self, hold: Option<Hold>) {
+        self.held.extend(hold);
     }
 
     /// `read` was asked for: what is held back now is what it can open.

@@ -1104,9 +1104,8 @@ impl SignedIn {
                 }
                 NumberWrite::Idle
             });
-            if admin.lookup_write.unrepeatable_note().is_some()
-                && let Some(looked_up) = self.number_holds.lookup.take()
-            {
+            if admin.lookup_write.unrepeatable_note().is_some() {
+                let looked_up = self.number_holds.lookup.take();
                 self.number_holds.hold(looked_up);
             }
         } else if tickets.accept(Slot::NumberCarrierWrite, ticket) {
@@ -1190,10 +1189,9 @@ impl SignedIn {
         });
         // Lost, or released: nothing more is done to the number until the
         // numbers held are read again.
-        if (reread || admin.number_write.unrepeatable_note().is_some())
-            && let Some(number) = admin.number_written.clone()
-        {
-            self.number_holds.hold(Hold::Number(number));
+        if reread || admin.number_write.unrepeatable_note().is_some() {
+            self.number_holds
+                .hold(admin.number_written.clone().map(Hold::Number));
         }
         if reread {
             return Next::Stay(self.enter_marketplace(tickets));
@@ -1245,9 +1243,8 @@ impl SignedIn {
                 repeatable: false,
             },
         });
-        if admin.carrier_write.unrepeatable_note().is_some()
-            && let Some(hold) = self.number_holds.carrier.clone()
-        {
+        if admin.carrier_write.unrepeatable_note().is_some() {
+            let hold = self.number_holds.carrier.clone();
             self.number_holds.hold(hold);
         }
         Next::Stay(effects)
