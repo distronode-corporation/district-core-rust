@@ -30,12 +30,12 @@ the application state and the call engine, with no user interface toolkit in any
 ```toml
 [dependencies.district-core]
 git = "https://github.com/distronode-corporation/district-core-rust"
-tag = "v14.0.1"
-version = "=14.0.1"
+tag = "v14.1.0"
+version = "=14.1.0"
 ```
 
-> **Status: 14.0.1 is the current release**
-> ([14.0.1](https://github.com/distronode-corporation/district-core-rust/releases/latest)).
+> **Status: 14.1.0 is the current release**
+> ([14.1.0](https://github.com/distronode-corporation/district-core-rust/releases/latest)).
 > District AI for Linux 3.5.0 and District AI for Windows 3.5.0 are built on 13.0.0.
 > The core was extracted from District AI for Linux 2.1.0 with its history.
 
@@ -100,8 +100,8 @@ hold that version:
 
 ```toml
 [workspace.dependencies]
-district-model = { git = "https://github.com/distronode-corporation/district-core-rust", tag = "v14.0.1", version = "=14.0.1" }
-district-core = { git = "https://github.com/distronode-corporation/district-core-rust", tag = "v14.0.1", version = "=14.0.1" }
+district-model = { git = "https://github.com/distronode-corporation/district-core-rust", tag = "v14.1.0", version = "=14.1.0" }
+district-core = { git = "https://github.com/distronode-corporation/district-core-rust", tag = "v14.1.0", version = "=14.1.0" }
 ```
 
 and so on for each crate it uses, all at the same tag. Cargo.lock then records

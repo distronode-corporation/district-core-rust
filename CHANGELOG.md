@@ -17,6 +17,8 @@ variant, or a field of one. Those take a new major version.
 
 ## [Unreleased]
 
+## [14.1.0] - 2026-12-26
+
 A minor release: additions an app may read, and nothing an app calls or implements
 changes.
 
@@ -101,6 +103,7 @@ changes.
   newer list the overrides' editor has read.
 - Phone numbers: the A2P 10DLC and the toll-free form are emptied once the carrier has taken
   the filing. They stayed filled and ready, so one more press sent the same filing again.
+  A form edited while its filing was on its way is kept.
 - Phone numbers: when the answer to a release, a filing or another one-time action is lost,
   only that number or filing is held back, not every number. A reload reads the current state
   again and gives the action back; where no list shows the result, and for a filing that still
@@ -111,10 +114,14 @@ changes.
 
 - `scripts/sync-endpoints.py` has a `--self-test` that proves its Kotlin parsing
   helpers on in-memory snippets and reads no Android checkout, and CI runs it in
-  the `repo` job (#148).
+  the `repo` job (#148), by @dantebo3010 in #164.
 - The `district-crash` test of a report under way when reporting is turned off sends one
   report first, so the report it measures does not also load the debug symbols, which on
   Windows may take longer than the close waits (#157).
+
+### New Contributors
+
+- @dantebo3010 made their first contribution in #164
 
 ## [14.0.1] - 2026-12-11
 
