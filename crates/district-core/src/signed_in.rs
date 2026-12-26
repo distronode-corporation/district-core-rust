@@ -45,6 +45,7 @@ use crate::marketplace::MarketplaceScreen;
 use crate::media::MediaSession;
 use crate::model::{Effect, Slot, Ticket, Tickets, WORKSPACE_SLOTS};
 use crate::number_admin::NUMBER_SLOTS;
+use crate::number_holds::NumberHolds;
 use crate::overview::{OverviewContent, OverviewScreen, workspace_mismatch};
 use crate::presence::PresenceState;
 use crate::purchase::PurchaseState;
@@ -123,6 +124,8 @@ pub struct SignedIn {
     pub analytics: AnalyticsScreen,
     /// The phone numbers.
     pub marketplace: MarketplaceScreen,
+    /// The number writes held back. See [`SignedIn::number_holds`].
+    pub(crate) number_holds: NumberHolds,
     /// Billing.
     pub billing: BillingScreen,
     /// Purchases inside the app, for the account rather than the open
@@ -268,6 +271,7 @@ impl SignedIn {
             hq: HqScreen::default(),
             analytics: AnalyticsScreen::default(),
             marketplace: MarketplaceScreen::default(),
+            number_holds: NumberHolds::default(),
             billing: BillingScreen::default(),
             purchase: PurchaseState::default(),
             workflows: WorkflowsScreen::default(),
@@ -601,6 +605,7 @@ impl SignedIn {
         self.hq = HqScreen::default();
         self.analytics = AnalyticsScreen::default();
         self.marketplace = MarketplaceScreen::default();
+        self.number_holds = NumberHolds::default();
         self.billing = BillingScreen::default();
         self.workflows = WorkflowsScreen::default();
         self.scheduling = SchedulingScreen::default();

@@ -140,6 +140,7 @@ mod marketplace;
 mod media;
 mod model;
 mod number_admin;
+mod number_holds;
 mod number_registration;
 mod overview;
 mod paging;
@@ -248,6 +249,7 @@ pub use number_admin::{
     carrier_balance, carrier_number_count, carrier_state, number_actions_note, number_row_note,
     numbers_scope_note, sip_trunk_meta, verify_state,
 };
+pub use number_holds::NumberHolds;
 pub use number_registration::{
     NumberRegistrations, RegistrationEvent, RegistrationForm, RegistrationList, RegistrationWrite,
     RequirementsState, document_state, end_user_type_label, number_type_label, registration_status,

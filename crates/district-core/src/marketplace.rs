@@ -22,7 +22,7 @@
 use std::time::Duration;
 
 use district_api::ApiError;
-use district_l10n::{Locale, format};
+use district_l10n::{Locale, format, numbers_strings as ns};
 use district_model::{
     AvailableNumber, NumberSearch, NumberSearchResponse, OwnedNumber, OwnedNumbersResponse,
 };
@@ -30,7 +30,10 @@ use district_model::{
 use crate::dialer::home_country;
 use crate::failure::FailureText;
 use crate::model::{CoreConfig, Effect, Slot, Ticket, Tickets};
-use crate::number_admin::{CarrierStatus, NumberAdmin, NumberAdminEvent, numbers_scope_note};
+use crate::number_admin::{
+    CarrierStatus, NumberAdmin, NumberAdminEvent, NumberWrite, numbers_scope_note,
+};
+use crate::number_holds::HoldRead;
 use crate::number_registration::RegistrationList;
 use crate::role::Capabilities;
 use crate::signed_in::{Next, SignedIn, stay};
@@ -294,6 +297,7 @@ impl SignedIn {
             OwnedNumbersList::Ready(owned) => owned.refreshing = true,
             other => *other = OwnedNumbersList::Loading,
         }
+        self.number_holds.asked(HoldRead::Numbers);
         let mut effects = vec![Effect::LoadOwnedNumbers {
             ticket: tickets.issue(Slot::OwnedNumbers),
             workspace_id: self.workspace_id(),
@@ -395,6 +399,22 @@ impl SignedIn {
         if tickets.accept(Slot::OwnedNumbers, ticket) {
             self.marketplace.owned = match result {
                 Ok(held) => {
+                    let listed =
+                        |number: &str| held.numbers.iter().any(|n| n.phone_number == number);
+                    self.number_holds.numbers_landed(!held.partial, listed);
+                    let admin = &mut self.marketplace.admin;
+                    if let Some(written) = &admin.number_written
+                        && !self.number_holds.number(written)
+                    {
+                        // Gone from a whole list: the release whose answer was
+                        // lost did happen.
+                        if admin.number_write.unrepeatable_note().is_some() && !listed(written) {
+                            admin.number_write =
+                                NumberWrite::Done(ns::numbers_release_done(l()).to_owned());
+                        } else {
+                            admin.number_write.read_back();
+                        }
+                    }
                     // The dialler's home country is the country of most of
                     // these numbers.
                     let home = home_country(held.numbers.iter().map(|n| n.phone_number.as_str()));
