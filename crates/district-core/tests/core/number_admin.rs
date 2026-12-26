@@ -26,7 +26,8 @@ use district_model::{
 };
 
 use crate::support::{
-    AGENCY, CLIENT, VIEWER, fixture, last_ticket, loaded, server_error, signed_in, signed_out_error,
+    AGENCY, CLIENT, VIEWER, fixture, last_ticket, loaded, overview, server_error, signed_in,
+    signed_out_error, workspace_list,
 };
 
 /// `f` with the core writing French, on this thread only.
@@ -441,6 +442,108 @@ fn a_release_that_may_have_happened_is_not_offered_again() {
     );
     assert!(admin(&model).number_write.is_armed());
     assert_eq!(admin(&model).number_write.close_label(), "Cancel");
+}
+
+/// A lookup asked while a release is on its way takes the confirmation's place.
+/// The release is still the write that was sent, so a lost answer holds the
+/// number back, and the lookup's confirmation stays. The other way round too.
+#[test]
+fn a_release_is_known_by_what_was_sent_not_by_the_open_confirmation() {
+    let typed = "+14155550123".to_owned();
+    let lookup = NumberConfirmation::Lookup {
+        phone_number: typed.clone(),
+    };
+    let mut model = on_numbers(AGENCY, "agency");
+    let ticket = releasing(&mut model);
+    numbers(&mut model, NumberAdminEvent::EditLookup(typed.clone()));
+    numbers(&mut model, NumberAdminEvent::AskLookup);
+    assert_eq!(admin(&model).confirmation, Some(lookup.clone()));
+    answer(&mut model, ticket, Err(server_error()));
+    assert!(holds(&model).number(OWN));
+    assert!(!admin(&model).number_write.is_armed());
+    assert_eq!(admin(&model).confirmation, Some(lookup));
+
+    // A release asked while a lookup is on its way: each lost answer holds back
+    // its own number, whichever lands first.
+    for lookup_first in [true, false] {
+        let mut model = on_numbers(AGENCY, "agency");
+        numbers(&mut model, NumberAdminEvent::EditLookup(typed.clone()));
+        numbers(&mut model, NumberAdminEvent::AskLookup);
+        let (looked, _) = called(&numbers(&mut model, NumberAdminEvent::Confirm));
+        numbers(&mut model, NumberAdminEvent::AskRelease(OWN.to_owned()));
+        let (released, _) = called(&numbers(&mut model, NumberAdminEvent::Confirm));
+        let order = if lookup_first {
+            [looked, released]
+        } else {
+            [released, looked]
+        };
+        for ticket in order {
+            answer(&mut model, ticket, Err(server_error()));
+        }
+        assert!(holds(&model).number(OWN));
+        assert!(holds(&model).lookup(&typed));
+        assert_eq!(admin(&model).confirmation, None);
+    }
+
+    // Routing reapplied while a release is asked: its lost answer costs nothing,
+    // and the release asked stays open.
+    let mut model = on_numbers(AGENCY, "agency");
+    numbers(&mut model, NumberAdminEvent::AskRelease(OWN.to_owned()));
+    let configure = NumberAdminEvent::Configure(OWN.to_owned());
+    let (ticket, _) = called(&numbers(&mut model, configure));
+    answer(&mut model, ticket, Err(server_error()));
+    assert!(!holds(&model).number(OWN));
+    assert!(admin(&model).confirmation.is_some());
+    assert!(signed_in(&model).can_confirm_number_write());
+}
+
+/// The dialler reads the numbers too, so its read opens what was held back
+/// before it was asked.
+#[test]
+fn the_diallers_read_of_the_numbers_opens_a_number_held_back() {
+    let mut model = on_numbers(AGENCY, "agency");
+    let ticket = releasing(&mut model);
+    // Asked for before the answer was lost, so it could open nothing; it fails.
+    let effects = model.update(Event::Refresh);
+    answer(&mut model, ticket, Err(server_error()));
+    owned(&mut model, &effects, Err(server_error()));
+    assert!(holds(&model).number(OWN));
+    let effects = model.update(Event::Navigate(Route::Dialer));
+    owned(
+        &mut model,
+        &effects,
+        Ok(fixture("district-provider-numbers.json")),
+    );
+    assert!(!holds(&model).number(OWN));
+}
+
+/// A role narrowed to viewer while a release is asked: the confirmation says no
+/// before the press does.
+#[test]
+fn a_role_narrowed_to_viewer_may_not_go_ahead_with_a_confirmation() {
+    let mut model = on_numbers(AGENCY, "agency");
+    model.update(Event::Navigate(Route::Overview));
+    let effects = model.update(Event::Refresh);
+    let effects = model.update(Event::WorkspacesLoaded {
+        ticket: last_ticket(&effects),
+        remembered: Some(AGENCY.to_owned()),
+        result: Ok(workspace_list()),
+    });
+    let reads = model.update(Event::Navigate(Route::Marketplace));
+    owned(
+        &mut model,
+        &reads,
+        Ok(fixture("district-provider-numbers.json")),
+    );
+    numbers(&mut model, NumberAdminEvent::AskRelease(OWN.to_owned()));
+    assert!(signed_in(&model).can_confirm_number_write());
+    model.update(Event::OverviewLoaded {
+        ticket: last_ticket(&effects),
+        result: Ok(overview(AGENCY, "viewer")),
+    });
+    assert!(admin(&model).confirmation.is_some());
+    assert!(!signed_in(&model).can_confirm_number_write());
+    assert!(numbers(&mut model, NumberAdminEvent::Confirm).is_empty());
 }
 
 #[test]
@@ -932,6 +1035,64 @@ fn a_toll_free_verification_needs_its_opt_in_and_is_asked_first() {
     numbers(&mut model, NumberAdminEvent::EditTollFree(other));
     numbers(&mut model, NumberAdminEvent::AskTollFree);
     assert!(signed_in(&model).can_confirm_number_write());
+}
+
+/// What is typed while a filing or a trunk is on its way was not sent, so a
+/// success keeps it.
+#[test]
+fn a_form_edited_while_it_is_sent_is_kept() {
+    let (mut model, _) = on_carrier_tab("agency");
+    let mut form = SipTrunkForm {
+        name: "Office".to_owned(),
+        domain: "office".to_owned(),
+        ip_addresses: "203.0.113.7".to_owned(),
+    };
+    numbers(&mut model, NumberAdminEvent::EditSipTrunk(form.clone()));
+    let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::CreateSipTrunk));
+    form.name = "Lab".to_owned();
+    numbers(&mut model, NumberAdminEvent::EditSipTrunk(form.clone()));
+    let created = NumberAnswer::SipTrunkCreated(SipTrunkCreateResponse {
+        success: true,
+        trunk: trunk(),
+    });
+    answer(&mut model, ticket, Ok(created));
+    assert_eq!(admin(&model).sip_form, form);
+
+    let mut form = a2p_form();
+    numbers(&mut model, NumberAdminEvent::EditA2p(form.clone()));
+    numbers(&mut model, NumberAdminEvent::AskA2p);
+    let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::Confirm));
+    form.business_name = "Acme Plumbing".to_owned();
+    numbers(&mut model, NumberAdminEvent::EditA2p(form.clone()));
+    let filed = NumberAnswer::A2pRegistered(A2pRegistrationResponse {
+        success: true,
+        status: "IN_PROGRESS".to_owned(),
+        brand_sid: "BN1".to_owned(),
+        messaging_service_sid: "MG1".to_owned(),
+        campaign_sid: "CM1".to_owned(),
+    });
+    answer(&mut model, ticket, Ok(filed));
+    assert_eq!(admin(&model).a2p_form, form);
+
+    let mut form = TollFreeForm {
+        phone_number: "+18005550188".to_owned(),
+        business_name: "Acme Roofing".to_owned(),
+        opt_in_image_url: "https://example.com/opt-in.png".to_owned(),
+        message_content: "Hello".to_owned(),
+        ..TollFreeForm::default()
+    };
+    numbers(&mut model, NumberAdminEvent::EditTollFree(form.clone()));
+    numbers(&mut model, NumberAdminEvent::AskTollFree);
+    let (ticket, _) = called(&numbers(&mut model, NumberAdminEvent::Confirm));
+    form.phone_number = "+18005550189".to_owned();
+    numbers(&mut model, NumberAdminEvent::EditTollFree(form.clone()));
+    let filed = NumberAnswer::TollFreeFiled(TollFreeVerificationResponse {
+        success: true,
+        status: "PENDING_REVIEW".to_owned(),
+        tfv_sid: "HH1".to_owned(),
+    });
+    answer(&mut model, ticket, Ok(filed));
+    assert_eq!(admin(&model).toll_free_form, form);
 }
 
 #[test]

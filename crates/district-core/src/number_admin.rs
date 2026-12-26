@@ -844,11 +844,13 @@ impl SignedIn {
 
     /// Whether the open confirmation may go ahead now.
     pub fn can_confirm_number_write(&self) -> bool {
-        self.marketplace
-            .admin
-            .confirmation
-            .as_ref()
-            .is_some_and(|confirmation| self.may_write(confirmation))
+        self.capabilities().can_change
+            && self
+                .marketplace
+                .admin
+                .confirmation
+                .as_ref()
+                .is_some_and(|confirmation| self.may_write(confirmation))
     }
 
     /// Whether the write `confirmation` commits may be sent now: it is not on
@@ -970,6 +972,13 @@ impl SignedIn {
             }
             NumberAdminEvent::Configure(_) | NumberAdminEvent::AskRelease(_) => None,
         };
+        match &call {
+            Some((Slot::NumberWrite, sent)) => self.number_holds.number_sent = Some(sent.clone()),
+            Some((Slot::NumberCarrierWrite, sent)) => {
+                self.number_holds.carrier_sent = Some(sent.clone());
+            }
+            _ => {}
+        }
         Next::Stay(
             call.map(|(slot, call)| Effect::NumberAdmin {
                 ticket: tickets.issue(slot),
@@ -1166,11 +1175,12 @@ impl SignedIn {
         tickets: &mut Tickets,
     ) -> Next {
         let admin = &mut self.marketplace.admin;
-        // A release runs from its confirmation, which stays open until it lands;
-        // reapplying routing has none.
-        let released =
+        // What was sent says which write it was, not the confirmation open now:
+        // another may have been asked since. A release closes its own; a routing
+        // reapplied has none, and leaves a release asked meanwhile open.
+        let releasing = matches!(self.number_holds.number_sent, Some(NumberCall::Release(_)));
+        let repeat = if releasing {
             admin.close_confirmation(|c| matches!(c, NumberConfirmation::Release { .. }));
-        let repeat = if released {
             Repeat::Once
         } else {
             Repeat::Converges
@@ -1211,9 +1221,12 @@ impl SignedIn {
             matches!(c, NumberConfirmation::A2p | NumberConfirmation::TollFree)
         });
         let mut effects = Vec::new();
+        let sent = self.number_holds.carrier_sent.as_ref();
         admin.carrier_write = NumberWrite::after(result, Repeat::Once, |answer| match answer {
             NumberAnswer::SipTrunkCreated(_) => {
-                admin.sip_form = SipTrunkForm::default();
+                if sent == Some(&NumberCall::CreateSipTrunk(admin.sip_form.draft())) {
+                    admin.sip_form = SipTrunkForm::default();
+                }
                 admin.sip = SipTrunks::Loading;
                 effects.push(Effect::NumberAdmin {
                     ticket: tickets.issue(Slot::NumberSip),
@@ -1229,13 +1242,18 @@ impl SignedIn {
                 NumberWrite::Idle
             }
             // A filed form is emptied: left filled, one more press would file it
-            // a second time.
+            // a second time. One edited since it was sent was not filed as it
+            // stands, so it is kept.
             NumberAnswer::A2pRegistered(answer) => {
-                admin.a2p_form = A2pForm::default();
+                if sent == Some(&NumberCall::RegisterA2p(admin.a2p_form.draft())) {
+                    admin.a2p_form = A2pForm::default();
+                }
                 NumberWrite::Done(ns::numbers_a2p_submitted(l(), &answer.status))
             }
             NumberAnswer::TollFreeFiled(answer) => {
-                admin.toll_free_form = TollFreeForm::default();
+                if sent == Some(&NumberCall::VerifyTollFree(admin.toll_free_form.draft())) {
+                    admin.toll_free_form = TollFreeForm::default();
+                }
                 NumberWrite::Done(ns::numbers_tfv_submitted(l(), &answer.status))
             }
             _ => NumberWrite::Failed {

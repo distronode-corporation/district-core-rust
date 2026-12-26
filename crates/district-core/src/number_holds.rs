@@ -13,7 +13,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::number_admin::TollFreeForm;
+use crate::number_admin::{NumberCall, TollFreeForm};
 use crate::text::l;
 use district_l10n::numbers_strings as ns;
 
@@ -81,8 +81,13 @@ pub struct NumberHolds {
     /// Those the read on its way is for: held back before it was asked. One held
     /// back since is not in it, because that read may be older than the write.
     asked: BTreeSet<Hold>,
+    /// The write to a number on its way, or the last one, as it was sent. The
+    /// confirmation it came from may be gone when its answer lands.
+    pub(crate) number_sent: Option<NumberCall>,
     /// The carrier account's write on its way, or the last one.
     pub(crate) carrier: Option<Hold>,
+    /// That write as it was sent. Its form may be edited before the answer.
+    pub(crate) carrier_sent: Option<NumberCall>,
     /// The lookup on its way, or the last one.
     pub(crate) lookup: Option<Hold>,
 }

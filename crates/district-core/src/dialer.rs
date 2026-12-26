@@ -47,6 +47,7 @@ pub use plan::{
 use crate::call::ActiveCall;
 use crate::marketplace::OwnedNumbersList;
 use crate::model::{Effect, Slot, Tickets};
+use crate::number_holds::HoldRead;
 use crate::signed_in::{Next, SignedIn, stay};
 use crate::text::{l, s};
 
@@ -503,6 +504,7 @@ impl SignedIn {
             return Vec::new();
         }
         self.marketplace.owned = OwnedNumbersList::Loading;
+        self.number_holds.asked(HoldRead::Numbers);
         vec![Effect::LoadOwnedNumbers {
             ticket: tickets.issue(Slot::OwnedNumbers),
             workspace_id: self.workspace_id(),
