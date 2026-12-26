@@ -78,9 +78,9 @@ struct Unconfirmed {
     /// When these words left the box after a failure, or `None` while they
     /// stand there.
     left: Option<Timestamp>,
-    /// When the first attempt went.
+    /// When the first attempt went that may have posted it.
     first_sent: Timestamp,
-    /// The messages the ticket had at the first attempt.
+    /// The messages the ticket had then.
     seen: HashSet<String>,
     /// Whether a reply sent on the same ticket later was answered after every
     /// attempt that may have posted this one, so this one is the older.
@@ -169,16 +169,18 @@ impl DeskRetryKeys {
         }
         let sent = match held {
             // An attempt still on its way may post it, whatever becomes of this one.
-            Some(held) => Unconfirmed {
+            Some(held) if held.sending || held.maybe_posted => Unconfirmed {
                 attempt,
                 maybe_posted: held.maybe_posted || held.sending,
                 sending: true,
                 left: None,
                 ..held
             },
-            None => Unconfirmed {
+            // After a refusal too: nothing was posted yet, so what the ticket
+            // shows now is not this reply.
+            refused => Unconfirmed {
                 write,
-                key: Uuid::new_v4().to_string(),
+                key: refused.map_or_else(|| Uuid::new_v4().to_string(), |held| held.key),
                 attempt,
                 sending: true,
                 maybe_posted: false,
@@ -438,6 +440,34 @@ mod tests {
         assert!(fail(&mut keys, lost()));
         assert!(fail(&mut keys, refused()));
         assert!(keys.settle("t-1", &thread, "Thanks!", at(2)).latest);
+    }
+
+    /// A colleague sent the same words after a refusal, and the operator saw
+    /// them. The next attempt keeps its key, and when its answer is lost, only a
+    /// message newer than what the ticket showed then is this reply.
+    #[test]
+    fn a_colleagues_words_from_after_a_refusal_are_not_the_retry() {
+        let mut tickets = Tickets::default();
+        let mut keys = DeskRetryKeys::default();
+        let first = tickets.issue(Slot::DeskReply);
+        let key = keys.key(thanks(), first, &[], at(0));
+        assert!(!keys.failed(first, &refused()));
+
+        let colleague = message("m-1", "team", "Thanks!", at(10));
+        let again = tickets.issue(Slot::DeskReply);
+        let thread = std::slice::from_ref(&colleague);
+        assert_eq!(keys.key(thanks(), again, thread, at(20)), key);
+        assert!(keys.failed(again, &lost()));
+        assert_eq!(
+            keys.settle("t-1", thread, "Thanks!", at(21)),
+            Posted::default()
+        );
+
+        let own = message("m-2", "team", "Thanks!", at(21));
+        assert!(
+            keys.settle("t-1", &[colleague, own], "Thanks!", at(22))
+                .in_box
+        );
     }
 
     /// An attempt on its way when the same reply is sent again may post it, so
