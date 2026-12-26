@@ -17,7 +17,7 @@ variant, or a field of one. Those take a new major version.
 
 ## [Unreleased]
 
-A minor release: two additions an app may read, and nothing an app calls or implements
+A minor release: additions an app may read, and nothing an app calls or implements
 changes.
 
 ### Added
@@ -38,6 +38,14 @@ changes.
   was refused without a word. It goes with the next thing done on the list; an app has to
   show it. A field, but not a breaking one: the struct has private fields, so no app can
   build it or match all of it.
+- `SignedIn::live_calls()`: the calls in progress, also those that ring and those further down
+  than the call log has been read. An app that filtered the log's rows for them missed a live call behind a page of
+  newer ones, and went on listing one that ended there. While the calls show, the pages under the
+  newest one are read for it, up to the first older than a call in progress can be, ten at most.
+- `caller_label()`: who a call is with, as its title, in the app's language. A caller without a
+  number is "Unknown" rather than the service's stand-in for one or the carrier's word for a
+  withheld one, such as "anonymous". `call_from()`: the number a call came from, `None` for such
+  a caller.
 
 ### Security
 

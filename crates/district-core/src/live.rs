@@ -553,6 +553,7 @@ impl SignedIn {
             TelemetryEventType::MessageSent => self.messages_changed(tickets),
             TelemetryEventType::CallStarted => self.calls_changed(&envelope.call_id, tickets),
             TelemetryEventType::CallUpdated | TelemetryEventType::CallEnded => {
+                self.live_call_changed(&envelope);
                 let mut effects = self.calls_changed(&envelope.call_id, tickets);
                 effects.extend(self.ringing_call_changed(&envelope, tickets));
                 effects

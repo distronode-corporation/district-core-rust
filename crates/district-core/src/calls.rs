@@ -14,10 +14,12 @@
 use std::collections::BTreeSet;
 
 use district_api::ApiError;
-use district_l10n::{Locale, format};
+use district_l10n::{Locale, format, placeholder_label};
 use district_model::{CallDetailResponse, CallSummary, CallTranscriptResponse};
 
+use crate::dialer::format_phone_number;
 use crate::failure::FailureText;
+use crate::live_calls::is_over;
 use crate::model::{Effect, Slot, Ticket, Tickets};
 use crate::paging::Paging;
 use crate::signed_in::{Next, SignedIn, stay};
@@ -49,6 +51,20 @@ impl CallLog {
     pub const EMPTY_BODY: &'static str = district_l10n::english::CALLS_EMPTY_BODY;
     /// The heading for a failed read.
     pub const FAILED_TITLE: &'static str = district_l10n::english::CALLS_FAILED_TITLE;
+
+    /// Puts the fresh copies in `page` in place of the calls held, if any are.
+    /// A call held as over stays so: the page was asked for before it ended.
+    pub(crate) fn take_fresh(&mut self, page: &[CallSummary]) {
+        let Self::Ready(rows) = self else { return };
+        for held in &mut rows.calls {
+            let fresh = page.iter().find(|fresh| fresh.id == held.id);
+            if let Some(fresh) =
+                fresh.filter(|fresh| is_over(&fresh.status) || !is_over(&held.status))
+            {
+                held.clone_from(fresh);
+            }
+        }
+    }
 }
 
 /// The calls read so far.
@@ -73,6 +89,47 @@ impl CallRows {
             },
         }
     }
+}
+
+/// What the service stores as a call's number when the call came without one,
+/// in lower case: the words a carrier sends for a withheld number, and the
+/// service's own two. The same list as the service's own check for a withheld
+/// number; keep them equal.
+const NO_NUMBER: [&str; 9] = [
+    "anonymous",
+    "restricted",
+    "unknown",
+    "private",
+    "unavailable",
+    "withheld",
+    "blocked",
+    "inbound sip caller",
+    "outbound campaign caller",
+];
+
+/// Whether `value`, a call's own `from`, is no number.
+fn is_withheld(value: &str) -> bool {
+    let value = value.trim();
+    value.is_empty()
+        || NO_NUMBER
+            .iter()
+            .any(|word| value.eq_ignore_ascii_case(word))
+}
+
+/// The number a call came from, or `None` when it came without one. On a call
+/// that was placed it is the workspace's own.
+pub fn call_from(call: &CallSummary) -> Option<&str> {
+    call.from.as_deref().filter(|from| !is_withheld(from))
+}
+
+/// Who a call is with, as its title: the name, the number written for reading,
+/// or "Unknown" for a caller without either. The service's stand-in for a
+/// missing number is told from a contact of that name by the call's own `from`.
+pub fn caller_label(call: &CallSummary) -> String {
+    let number = call.number.as_str();
+    let nobody = call.from.as_deref() == Some(number) && is_withheld(number);
+    placeholder_label(if nobody { "Unknown" } else { number }, l())
+        .map_or_else(|| format_phone_number(number), str::to_owned)
 }
 
 /// A call row's length. English is the service's own `duration` text
@@ -217,13 +274,25 @@ impl SignedIn {
         tickets: &mut Tickets,
     ) -> Next {
         if tickets.accept(Slot::CallLog, ticket) {
+            let mut effects = match &result {
+                Ok(page) => self.live_calls_newest(page, CALL_PAGE_SIZE, tickets),
+                Err(_) => Vec::new(),
+            };
             first_page_loaded(&mut self.calls, result, tickets);
             if tickets.take_again(Slot::CallLog) {
-                return Next::Stay(self.reload_call_log(tickets));
+                effects.extend(self.reload_call_log(tickets));
             }
-        } else if tickets.accept(Slot::CallLogMore, ticket)
+            return Next::Stay(effects);
+        }
+        if tickets.accept(Slot::LiveCalls, ticket) {
+            return Next::Stay(self.live_calls_loaded(result, tickets));
+        }
+        if tickets.accept(Slot::CallLogMore, ticket)
             && let CallLog::Ready(rows) = &mut self.calls
         {
+            if let Ok(page) = &result {
+                self.live_calls.older_page(page);
+            }
             more_loaded(rows, result);
         }
         stay()
@@ -448,8 +517,9 @@ fn first_page_loaded(
 /// Puts the newest page on top of what is held, the fresh copy of each call
 /// winning (a call's status changes as it goes). A page that shares no call
 /// with what is held means more calls came in than a page holds, so the log
-/// starts again from it rather than leave a gap in the middle.
-fn merge_first_page(rows: &mut CallRows, page: Vec<CallSummary>, tickets: &mut Tickets) {
+/// starts again from it rather than leave a gap in the middle. A call held as
+/// over stays so, as in [`CallLog::take_fresh`].
+fn merge_first_page(rows: &mut CallRows, mut page: Vec<CallSummary>, tickets: &mut Tickets) {
     rows.paging.refreshing = false;
     rows.paging.refresh_failure = None;
     let fresh: BTreeSet<String> = page.iter().map(|call| call.id.clone()).collect();
@@ -457,6 +527,12 @@ fn merge_first_page(rows: &mut CallRows, page: Vec<CallSummary>, tickets: &mut T
         tickets.cancel(Slot::CallLogMore);
         *rows = CallRows::first(page);
         return;
+    }
+    for call in page.iter_mut().filter(|call| !is_over(&call.status)) {
+        let mut held = rows.calls.iter().filter(|held| held.id == call.id);
+        if let Some(held) = held.find(|held| is_over(&held.status)) {
+            call.clone_from(held);
+        }
     }
     let received = page.len();
     let older = std::mem::take(&mut rows.calls)
