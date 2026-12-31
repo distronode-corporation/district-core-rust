@@ -240,6 +240,8 @@ anyone checks the signature. A tag pushed by hand is unsigned and does not get
 that guarantee; `.github/workflows/release-guard.yml` still runs the sign-off
 check on one.
 
+The run waits until the maintainer approves it on its page under Actions; nothing is tagged before that.
+
 ## Style
 
 Code follows the Rust style guide as `rustfmt` implements it, with the settings in
