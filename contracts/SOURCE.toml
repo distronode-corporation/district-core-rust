@@ -23,10 +23,10 @@
 # `sha256sum -c SHA256SUMS` checks them.
 
 [sets.fixtures]
-commit = "b9adb1d402d6b3b85286245154a5a5811b6472f6"
+commit = "73bbcf58c081120bab71afdcb2c66ed9dab6b6c6"
 source = "the Android app's contract fixtures, recorded by the District AI server's contract tests"
 source_clean = true
-file_count = 244
+file_count = 245
 
 [sets.desktop]
 commit = "6cd0ff6674360ce56a83bfc1763315db2a056a24"
@@ -378,7 +378,7 @@ kind = "text"
 original = " \u2014 "
 replacement = " - "
 reason = "the em dash is not allowed in this repository; the fixtures use it as a spaced separator"
-count = 16
+count = 18
 
 [substitution.files]
 "fixtures/district-ai-draft.json" = 1
@@ -390,7 +390,7 @@ count = 16
 "fixtures/district-drafts-list.json" = 1
 "fixtures/district-member-last-agency.json" = 1
 "fixtures/district-message-send-email.json" = 1
-"fixtures/district-persona-options.json" = 4
+"fixtures/district-persona-options.json" = 6
 "fixtures/district-timeline-meta.json" = 1
 "fixtures/district-timeline.json" = 1
 "i18n/wire-vocabulary.json" = 1
