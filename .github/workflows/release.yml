@@ -37,6 +37,8 @@ concurrency:
 jobs:
   tag:
     runs-on: ubuntu-24.04
+    # Waits for the maintainer to approve the run.
+    environment: release
     timeout-minutes: 10
     permissions:
       contents: write # push the tag
