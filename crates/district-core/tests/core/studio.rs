@@ -351,10 +351,15 @@ fn a_recipes_engine_reads_as_the_service_described_that_recipe() {
     );
     assert_eq!(blocks(&engine, &studio).len(), 4);
     // A recipe nothing measured says so in its own words.
-    let bilingual = StudioEngine::of(&studio.recipes[3].chain);
-    let drawn = blocks(&bilingual, &studio);
+    let unmeasured = studio
+        .recipes
+        .iter()
+        .find(|recipe| recipe.time_to_first_word.ms.is_none())
+        .unwrap();
+    let drawn = blocks(&StudioEngine::of(&unmeasured.chain), &studio);
     assert_eq!(drawn.len(), 1);
-    assert_eq!(drawn[0].note, studio.recipes[3].chain.blocks[0].note);
+    assert!(drawn[0].note.is_some());
+    assert_eq!(drawn[0].note, unmeasured.chain.blocks[0].note);
 }
 
 #[test]
