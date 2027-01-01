@@ -56,7 +56,7 @@ fn a_vendor_is_listed_when_one_of_its_models_is_offered_and_speaks_the_language(
         "inworld is not offered"
     );
     let mouths = voice_vendors(&mix, false, &studio);
-    assert!(!values(&mouths).contains(&"elevenlabs") && values(&mouths).contains(&"cartesia"));
+    assert!(!values(&mouths).contains(&"inworld") && values(&mouths).contains(&"cartesia"));
     // Bilingual narrows the ears and the voices to those proven on both.
     let ears = ear_models(&mix, true, &studio);
     assert_eq!(
@@ -67,16 +67,23 @@ fn a_vendor_is_listed_when_one_of_its_models_is_offered_and_speaks_the_language(
         voice_models(&mix, true, &studio).len() == 1,
         "only the held one"
     );
-    assert!(voice_vendors(&mix, true, &studio).len() == 1);
+    assert_eq!(
+        values(&voice_vendors(&mix, true, &studio)),
+        [DEEPGRAM, "elevenlabs"],
+        "the held one's, and the one that is proven on both"
+    );
 }
 
 #[test]
 fn a_model_not_offered_stays_listed_while_it_is_the_one_held() {
     let studio = studio();
     let mut mix = saved_mix();
-    mix.tts.provider = "elevenlabs".to_owned();
-    mix.tts.model = "eleven_v4".to_owned();
-    assert_eq!(values(&voice_models(&mix, false, &studio)), ["eleven_v4"]);
+    mix.tts.provider = "inworld".to_owned();
+    mix.tts.model = "inworld-tts-2-flash".to_owned();
+    assert_eq!(
+        values(&voice_models(&mix, false, &studio)),
+        ["inworld-tts-2-flash"]
+    );
     let mut studio = studio;
     studio.catalog.llm[1].offered = false;
     let brains = brain_models(&saved_mix(), &studio);
@@ -160,8 +167,8 @@ fn a_new_ear_vendor_starts_on_its_first_offered_model_at_its_default_location() 
     // Bilingual, the vendor's first ear proven on both languages.
     let both = ear_vendor(&mix, DEEPGRAM, true, &studio);
     assert_eq!(both.stt.model, "nova-3-general");
-    let both = voice_vendor(&mix, "elevenlabs", true, &studio);
-    assert_eq!(both.tts.model, "eleven_multilingual_v2");
+    let both = voice_vendor(&mix, "inworld", true, &studio);
+    assert_eq!(both.tts.model, "inworld-tts-2-flash");
 }
 
 #[test]
@@ -238,8 +245,8 @@ fn a_new_voice_keeps_the_voice_it_has_else_starts_on_its_own() {
         Some("eu")
     );
     // A vendor whose fitting voices are none of them offered still moves.
-    let eleven = voice_vendor(&mix, "elevenlabs", false, &studio);
-    assert_eq!(eleven.tts.model, "eleven_flash_v2_5");
+    let inworld = voice_vendor(&mix, "inworld", false, &studio);
+    assert_eq!(inworld.tts.model, "inworld-tts-2");
 }
 
 #[test]

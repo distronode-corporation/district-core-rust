@@ -130,7 +130,7 @@ pub const SETS: &[Manifest] = &[
 /// Asserted exactly, not as a floor: a floor passes against a directory that lost
 /// files, and never notices one the server started recording. When a sync adds a
 /// fixture, this fails until the new file is placed in one of the sets below.
-pub const EXPECTED_FIXTURE_COUNT: usize = 244;
+pub const EXPECTED_FIXTURE_COUNT: usize = 245;
 
 /// Fixtures decoded by a type in this crate: the fixture's name and the decoder
 /// for its type. Sorted by name.
@@ -1078,8 +1078,13 @@ pub const EXCLUDED_BY_DECISION: &[Exclusion] = &[
     Exclusion {
         reason: "Campaign dialling: `POST /api/district/calls/outbound` puts an AI \
                  agent on the line for a list of contacts, and is web-only (the \
-                 endpoint table excludes it as `campaign dialling`).",
-        fixtures: &["district-calls-outbound.json"],
+                 endpoint table excludes it as `campaign dialling`), and so is \
+                 `PATCH /api/district/workspace/campaign-settings`, which saves how \
+                 many it dials at a time and what for.",
+        fixtures: &[
+            "district-calls-outbound.json",
+            "district-campaign-settings.json",
+        ],
     },
     Exclusion {
         reason: "District HQ by voice's settings (voice, length, pace, language and \
