@@ -906,10 +906,10 @@
         {
           "value": "dnc",
           "definedIn": [
-            "distronode-website/src/lib/district/workflows.ts"
+            "distronode-website/src/lib/district/workflow-plan.ts"
           ],
-          "en": null,
-          "fr": null
+          "en": "Not sent: this person is on the do-not-contact list",
+          "fr": "Non envoyé : cette personne est sur la liste d'exclusion"
         },
         {
           "value": "dormant",
@@ -1071,6 +1071,14 @@
           ],
           "en": null,
           "fr": null
+        },
+        {
+          "value": "opt-out-check-failed",
+          "definedIn": [
+            "distronode-website/src/lib/district/workflow-plan.ts"
+          ],
+          "en": "Not emailed: the do-not-contact list could not be checked",
+          "fr": "Courriel non envoyé : la liste d'exclusion n'a pas pu être vérifiée"
         },
         {
           "value": "postmark-missing",

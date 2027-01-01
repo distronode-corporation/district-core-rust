@@ -41,6 +41,15 @@ pub fn api_error_assignee_not_member(l: Locale) -> &'static str {
     }
 }
 
+/// `api_error.assurance_config_stale`
+#[must_use]
+pub fn api_error_assurance_config_stale(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Someone else saved the District Assurance configuration first. Review their changes and try again.",
+        Locale::FrCa => "Quelqu'un d'autre a enregistré la configuration de District Assurance en premier. Passez ses modifications en revue et réessayez.",
+    }
+}
+
 /// `api_error.attachment_unsupported`
 #[must_use]
 pub fn api_error_attachment_unsupported(l: Locale) -> &'static str {
@@ -254,6 +263,15 @@ pub fn api_error_caller_id_unavailable(l: Locale) -> &'static str {
     match l {
         Locale::En => "Using your own mobile as caller ID is not available yet.",
         Locale::FrCa => "L'utilisation de votre cellulaire comme afficheur n'est pas encore offerte.",
+    }
+}
+
+/// `api_error.campaign_daily_dial_cap_reached`
+#[must_use]
+pub fn api_error_campaign_daily_dial_cap_reached(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This workspace has reached today's limit of campaign calls, so the rest of the list was not called. The limit resets at midnight UTC.",
+        Locale::FrCa => "Cet espace de travail a atteint sa limite quotidienne d'appels de campagne; le reste de la liste n'a donc pas été appelé. La limite est remise à zéro à minuit UTC.",
     }
 }
 
@@ -833,12 +851,237 @@ pub fn api_error_last_agency_member(l: Locale) -> &'static str {
     }
 }
 
+/// `api_error.linear_connection_changed`
+#[must_use]
+pub fn api_error_linear_connection_changed(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "The Linear connection was changed meanwhile, so nothing was saved. Check it below and try again.",
+        Locale::FrCa => "La connexion Linear a été modifiée entre-temps, alors rien n'a été enregistré. Vérifiez-la ci-dessous et réessayez.",
+    }
+}
+
 /// `api_error.live_changed`
 #[must_use]
 pub fn api_error_live_changed(l: Locale) -> &'static str {
     match l {
         Locale::En => "Someone changed these settings since they were drafted. Rebase the draft on the live settings, review it, then publish.",
         Locale::FrCa => "Quelqu'un a modifié ces réglages depuis la rédaction du brouillon. Mettez le brouillon à jour avec les réglages en vigueur, relisez-le, puis publiez-le.",
+    }
+}
+
+/// `api_error.mail_attachment_too_large`
+#[must_use]
+pub fn api_error_mail_attachment_too_large(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "That attachment is too large to download here. Open it in your mail app instead.",
+        Locale::FrCa => "Cette pièce jointe est trop volumineuse pour être téléchargée ici. Ouvrez-la plutôt dans votre application de courriel.",
+    }
+}
+
+/// `api_error.mail_bad_recipient`
+#[must_use]
+pub fn api_error_mail_bad_recipient(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. One of the addresses is not valid.",
+        Locale::FrCa => "Non envoyé. Une des adresses n'est pas valide.",
+    }
+}
+
+/// `api_error.mail_cannot_send_as`
+#[must_use]
+pub fn api_error_mail_cannot_send_as(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. You cannot send from this address at the moment.",
+        Locale::FrCa => "Non envoyé. Vous ne pouvez pas envoyer à partir de cette adresse pour le moment.",
+    }
+}
+
+/// `api_error.mail_conversation_changed`
+#[must_use]
+pub fn api_error_mail_conversation_changed(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This conversation has changed. Load it again, then try again.",
+        Locale::FrCa => "Cette conversation a changé. Rechargez-la, puis réessayez.",
+    }
+}
+
+/// `api_error.mail_daily_limit`
+#[must_use]
+pub fn api_error_mail_daily_limit(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. You have reached the limit of 200 recipients in 24 hours.",
+        Locale::FrCa => "Non envoyé. Vous avez atteint la limite de 200 destinataires en 24 heures.",
+    }
+}
+
+/// `api_error.mail_draft_again_later`
+#[must_use]
+pub fn api_error_mail_draft_again_later(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This email cannot be written again yet. Try again in a few minutes.",
+        Locale::FrCa => "Vous ne pouvez pas encore réécrire ce courriel. Réessayez dans quelques minutes.",
+    }
+}
+
+/// `api_error.mail_draft_changed`
+#[must_use]
+pub fn api_error_mail_draft_changed(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This draft was changed in another window. Load it again.",
+        Locale::FrCa => "Ce brouillon a été modifié dans une autre fenêtre. Rechargez-le.",
+    }
+}
+
+/// `api_error.mail_draft_file_size`
+#[must_use]
+pub fn api_error_mail_draft_file_size(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "A file can be 10 MB at most. One email can have 10 files, 25 MB in total.",
+        Locale::FrCa => "Un fichier peut avoir au plus 10\u{00A0}Mo. Un courriel peut avoir 10 fichiers, 25\u{00A0}Mo au total.",
+    }
+}
+
+/// `api_error.mail_draft_file_type`
+#[must_use]
+pub fn api_error_mail_draft_file_type(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This type of file cannot be sent. You can send pictures, PDF, Word, Excel and PowerPoint files.",
+        Locale::FrCa => "Ce type de fichier ne peut pas être envoyé. Vous pouvez envoyer des images et des fichiers PDF, Word, Excel et PowerPoint.",
+    }
+}
+
+/// `api_error.mail_draft_files_full`
+#[must_use]
+pub fn api_error_mail_draft_files_full(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "The files in your drafts take up 50 MB. Remove some before you add more.",
+        Locale::FrCa => "Les fichiers de vos brouillons occupent 50\u{00A0}Mo. Retirez-en avant d'en ajouter.",
+    }
+}
+
+/// `api_error.mail_draft_gone`
+#[must_use]
+pub fn api_error_mail_draft_gone(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This draft no longer exists. It was sent or deleted.",
+        Locale::FrCa => "Ce brouillon n'existe plus. Il a été envoyé ou supprimé.",
+    }
+}
+
+/// `api_error.mail_files_left_out`
+#[must_use]
+pub fn api_error_mail_files_left_out(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Some files of the original email cannot be sent.",
+        Locale::FrCa => "Certains fichiers du courriel d'origine ne peuvent pas être envoyés.",
+    }
+}
+
+/// `api_error.mail_mailbox_not_ready`
+#[must_use]
+pub fn api_error_mail_mailbox_not_ready(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This mailbox is still being set up. Try again in a few minutes.",
+        Locale::FrCa => "Cette boîte aux lettres est encore en cours de configuration. Réessayez dans quelques minutes.",
+    }
+}
+
+/// `api_error.mail_no_mailbox`
+#[must_use]
+pub fn api_error_mail_no_mailbox(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "You do not have a hosted mailbox in this workspace.",
+        Locale::FrCa => "Vous n'avez pas de boîte aux lettres hébergée dans cet espace de travail.",
+    }
+}
+
+/// `api_error.mail_no_recipient`
+#[must_use]
+pub fn api_error_mail_no_recipient(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. Add an address in To.",
+        Locale::FrCa => "Non envoyé. Ajoutez une adresse dans le champ À.",
+    }
+}
+
+/// `api_error.mail_not_available`
+#[must_use]
+pub fn api_error_mail_not_available(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Hosted email is not available in this workspace's region yet.",
+        Locale::FrCa => "Le courriel hébergé n'est pas encore offert dans la région de cet espace de travail.",
+    }
+}
+
+/// `api_error.mail_not_configured`
+#[must_use]
+pub fn api_error_mail_not_configured(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Reading email is not set up on this server yet. Try again later.",
+        Locale::FrCa => "La lecture des courriels n'est pas encore configurée sur ce serveur. Réessayez plus tard.",
+    }
+}
+
+/// `api_error.mail_opted_out`
+#[must_use]
+pub fn api_error_mail_opted_out(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. One of the recipients does not want messages from this workspace.",
+        Locale::FrCa => "Non envoyé. Un des destinataires ne veut pas recevoir de messages de cet espace de travail.",
+    }
+}
+
+/// `api_error.mail_send_busy`
+#[must_use]
+pub fn api_error_mail_send_busy(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. Too many emails are being sent right now. Try again in a minute.",
+        Locale::FrCa => "Non envoyé. Trop de courriels sont envoyés en ce moment. Réessayez dans une minute.",
+    }
+}
+
+/// `api_error.mail_send_refused`
+#[must_use]
+pub fn api_error_mail_send_refused(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. The email was refused. Check the addresses and the files, then try again.",
+        Locale::FrCa => "Non envoyé. Le courriel a été refusé. Vérifiez les adresses et les fichiers, puis réessayez.",
+    }
+}
+
+/// `api_error.mail_sender_changed`
+#[must_use]
+pub fn api_error_mail_sender_changed(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. You can no longer send from this address. Choose another one in From.",
+        Locale::FrCa => "Non envoyé. Vous ne pouvez plus envoyer à partir de cette adresse. Choisissez-en une autre dans le champ De.",
+    }
+}
+
+/// `api_error.mail_too_many_drafts`
+#[must_use]
+pub fn api_error_mail_too_many_drafts(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "You have 50 drafts. Delete one before you write a new email.",
+        Locale::FrCa => "Vous avez 50 brouillons. Supprimez-en un avant d'écrire un nouveau courriel.",
+    }
+}
+
+/// `api_error.mail_too_many_files`
+#[must_use]
+pub fn api_error_mail_too_many_files(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This email has too many files to open one here. Open it in your mail app instead.",
+        Locale::FrCa => "Ce courriel contient trop de fichiers pour en ouvrir un ici. Ouvrez-le plutôt dans votre application de courriel.",
+    }
+}
+
+/// `api_error.mail_too_many_recipients`
+#[must_use]
+pub fn api_error_mail_too_many_recipients(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not sent. An email can have 20 recipients at most, Cc and Bcc included.",
+        Locale::FrCa => "Non envoyé. Un courriel peut avoir 20 destinataires au plus, Cc et Cci compris.",
     }
 }
 
@@ -959,6 +1202,15 @@ pub fn api_error_member_phone_business_number(l: Locale) -> &'static str {
     }
 }
 
+/// `api_error.member_phone_cannot_call`
+#[must_use]
+pub fn api_error_member_phone_cannot_call(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "We cannot call this number with a code.",
+        Locale::FrCa => "Nous ne pouvons pas appeler ce numéro pour donner un code.",
+    }
+}
+
 /// `api_error.member_phone_cannot_text`
 #[must_use]
 pub fn api_error_member_phone_cannot_text(l: Locale) -> &'static str {
@@ -981,8 +1233,8 @@ pub fn api_error_member_phone_code_expired(l: Locale) -> &'static str {
 #[must_use]
 pub fn api_error_member_phone_code_wrong(l: Locale) -> &'static str {
     match l {
-        Locale::En => "That code is not right. Check the text message and try again.",
-        Locale::FrCa => "Ce code n'est pas le bon. Vérifiez le texto, puis réessayez.",
+        Locale::En => "That code is not right. Try again.",
+        Locale::FrCa => "Ce code n'est pas le bon. Réessayez.",
     }
 }
 
@@ -1040,6 +1292,24 @@ pub fn api_error_message_not_found(l: Locale) -> &'static str {
     }
 }
 
+/// `api_error.message_send_in_progress`
+#[must_use]
+pub fn api_error_message_send_in_progress(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This message is still being sent. Check the conversation in a moment.",
+        Locale::FrCa => "Ce message est toujours en cours d'envoi. Vérifiez la conversation dans un instant.",
+    }
+}
+
+/// `api_error.message_send_unconfirmed`
+#[must_use]
+pub fn api_error_message_send_unconfirmed(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This message may already have been sent. Check the conversation before you send it again.",
+        Locale::FrCa => "Ce message a peut-être déjà été envoyé. Vérifiez la conversation avant de l'envoyer de nouveau.",
+    }
+}
+
 /// `api_error.message_too_long`
 #[must_use]
 pub fn api_error_message_too_long(l: Locale) -> &'static str {
@@ -1071,8 +1341,8 @@ pub fn api_error_messaging_apps_managed(l: Locale) -> &'static str {
 #[must_use]
 pub fn api_error_messaging_provider_not_configured(l: Locale) -> &'static str {
     match l {
-        Locale::En => "No messaging provider is connected to this workspace.",
-        Locale::FrCa => "Aucun fournisseur de messagerie n'est connecté à cet espace de travail.",
+        Locale::En => "No usable account or sending number is available. Check your messaging settings.",
+        Locale::FrCa => "Aucun compte ou numéro d'envoi utilisable n'est disponible. Vérifiez vos paramètres de messagerie.",
     }
 }
 
@@ -1346,6 +1616,15 @@ pub fn api_error_phone_number_not_found(l: Locale) -> &'static str {
     }
 }
 
+/// `api_error.pin_conflict`
+#[must_use]
+pub fn api_error_pin_conflict(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Another change to the phone PIN was saved at the same moment. Check the PIN and try again.",
+        Locale::FrCa => "Une autre modification du NIP téléphonique a été enregistrée au même moment. Vérifiez le NIP et réessayez.",
+    }
+}
+
 /// `api_error.plan_upgrade_required`
 #[must_use]
 pub fn api_error_plan_upgrade_required(l: Locale) -> &'static str {
@@ -1386,8 +1665,8 @@ pub fn api_error_provider_credentials_rejected(l: Locale) -> &'static str {
 #[must_use]
 pub fn api_error_provider_not_configured(l: Locale) -> &'static str {
     match l {
-        Locale::En => "No provider is connected to this workspace for that.",
-        Locale::FrCa => "Aucun fournisseur n'est connecté à cet espace de travail pour cela.",
+        Locale::En => "No usable provider or phone number is available for this action. Check your settings.",
+        Locale::FrCa => "Aucun fournisseur ou numéro de téléphone utilisable n'est disponible pour cette action. Vérifiez vos paramètres.",
     }
 }
 
@@ -1490,12 +1769,48 @@ pub fn api_error_region_unavailable(l: Locale) -> &'static str {
     }
 }
 
+/// `api_error.registration_not_recorded`
+#[must_use]
+pub fn api_error_registration_not_recorded(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "The carrier has this registration, but we could not update it here. If it is still a draft, submit it again in a few minutes: it will not be filed twice. If it is not listed any more, contact support.",
+        Locale::FrCa => "Le fournisseur a bien reçu cette inscription, mais nous n'avons pas pu la mettre à jour ici. Si elle est encore à l'état de brouillon, soumettez-la de nouveau dans quelques minutes\u{00A0}: elle ne sera pas déposée deux fois. Si elle n'est plus dans la liste, communiquez avec notre équipe de soutien.",
+    }
+}
+
 /// `api_error.registration_on_own_account`
 #[must_use]
 pub fn api_error_registration_on_own_account(l: Locale) -> &'static str {
     match l {
         Locale::En => "This number must be bought on Distronode's carrier account, but this workspace's regulatory registration is filed on its own Twilio account. Contact support to file the registration on Distronode's account, then buy this number.",
         Locale::FrCa => "Ce numéro doit être acheté sur le compte de transporteur de Distronode, mais l'inscription réglementaire de cet espace de travail est déposée sur son propre compte Twilio. Communiquez avec notre équipe de soutien pour déposer l'inscription sur le compte de Distronode, puis achetez ce numéro.",
+    }
+}
+
+/// `api_error.registration_other_account`
+#[must_use]
+pub fn api_error_registration_other_account(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "The carrier account connected now has none of the records of this registration, so we did not submit it. They may be in another account. Please contact support.",
+        Locale::FrCa => "Le compte de fournisseur actuellement connecté ne contient aucun élément de cette inscription, et nous ne l'avons donc pas soumise. Ces éléments se trouvent peut-être dans un autre compte. Communiquez avec notre équipe de soutien.",
+    }
+}
+
+/// `api_error.registration_submitted`
+#[must_use]
+pub fn api_error_registration_submitted(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This registration had already been submitted for review. The details you just sent were not used.",
+        Locale::FrCa => "Cette inscription avait déjà été soumise pour examen. Les renseignements que vous venez d'envoyer n'ont pas été utilisés.",
+    }
+}
+
+/// `api_error.registration_unclear`
+#[must_use]
+pub fn api_error_registration_unclear(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "We do not know yet whether the carrier has this registration, because its answer did not reach us. Reload the page in a few minutes and check the status before you submit it again.",
+        Locale::FrCa => "Nous ne savons pas encore si le fournisseur a bien reçu cette inscription, car sa réponse ne nous est pas parvenue. Rechargez la page dans quelques minutes et vérifiez l'état avant de la soumettre de nouveau.",
     }
 }
 
@@ -1568,6 +1883,15 @@ pub fn api_error_security_check_required(l: Locale) -> &'static str {
     match l {
         Locale::En => "Complete the security check and try again.",
         Locale::FrCa => "Complétez la vérification de sécurité, puis réessayez.",
+    }
+}
+
+/// `api_error.sending_domain_is_hosted_mail`
+#[must_use]
+pub fn api_error_sending_domain_is_hosted_mail(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "This domain is set up for District hosted mail, so it cannot also be connected as a custom sending domain.",
+        Locale::FrCa => "Ce domaine est configuré pour le courriel hébergé de District. Il ne peut donc pas aussi être connecté comme domaine d'envoi personnalisé.",
     }
 }
 

@@ -1647,8 +1647,8 @@ pub fn wire_workflow_action_reason_contact_not_found(l: Locale) -> &'static str 
 #[must_use]
 pub fn wire_workflow_action_reason_dnc(l: Locale) -> &'static str {
     match l {
-        Locale::En => "DNC",
-        Locale::FrCa => "Liste d'exclusion",
+        Locale::En => "Not sent: this person is on the do-not-contact list",
+        Locale::FrCa => "Non envoyé\u{00A0}: cette personne est sur la liste d'exclusion",
     }
 }
 
@@ -1829,6 +1829,15 @@ pub fn wire_workflow_action_reason_no_sending_number(l: Locale) -> &'static str 
     match l {
         Locale::En => "No sending number",
         Locale::FrCa => "Aucun numéro d'envoi",
+    }
+}
+
+/// `wire.workflow_action_reason.opt_out_check_failed`
+#[must_use]
+pub fn wire_workflow_action_reason_opt_out_check_failed(l: Locale) -> &'static str {
+    match l {
+        Locale::En => "Not emailed: the do-not-contact list could not be checked",
+        Locale::FrCa => "Courriel non envoyé\u{00A0}: la liste d'exclusion n'a pas pu être vérifiée",
     }
 }
 
