@@ -1665,13 +1665,13 @@ state = "reviewed"
 note = "A label for the stored value `contact-not-found` of workflowActionReason. The code that opens `actionResults[].reason` on a workflow run: the reason is an English sentence `<code>: <detail>` (the detail can name a number, a tag or a status). The portal shows the whole sentence as sent, under the code's label where it has one (the fallback codes of a text to the owner or a team member, the team push codes and the webhook signing code); an app shows the code's entry, never the detail. The service has no label for it; the English is the value as the apps show it."
 
 [wire.workflow_action_reason.dnc]
-en = "DNC"
-fr = "Liste d'exclusion"
+en = "Not sent: this person is on the do-not-contact list"
+fr = "Non envoyé\u00A0: cette personne est sur la liste d'exclusion"
 ctx = "label"
 screen = "wire workflow_action_reason"
 tier = "T3"
 state = "reviewed"
-note = "A label for the stored value `dnc` of workflowActionReason. The code that opens `actionResults[].reason` on a workflow run: the reason is an English sentence `<code>: <detail>` (the detail can name a number, a tag or a status). The portal shows the whole sentence as sent, under the code's label where it has one (the fallback codes of a text to the owner or a team member, the team push codes and the webhook signing code); an app shows the code's entry, never the detail. The service has no label for it; the English is the value as the apps show it."
+note = "A label for the stored value `dnc` of workflowActionReason. The code that opens `actionResults[].reason` on a workflow run: the reason is an English sentence `<code>: <detail>` (the detail can name a number, a tag or a status). The portal shows the whole sentence as sent, under the code's label where it has one (the fallback codes of a text to the owner or a team member, the team push codes and the webhook signing code); an app shows the code's entry, never the detail."
 
 [wire.workflow_action_reason.dormant]
 en = "Dormant"
@@ -1853,6 +1853,15 @@ screen = "wire workflow_action_reason"
 tier = "T3"
 state = "reviewed"
 note = "A label for the stored value `no-sending-number` of workflowActionReason. The code that opens `actionResults[].reason` on a workflow run: the reason is an English sentence `<code>: <detail>` (the detail can name a number, a tag or a status). The portal shows the whole sentence as sent, under the code's label where it has one (the fallback codes of a text to the owner or a team member, the team push codes and the webhook signing code); an app shows the code's entry, never the detail. The service has no label for it; the English is the value as the apps show it."
+
+[wire.workflow_action_reason.opt_out_check_failed]
+en = "Not emailed: the do-not-contact list could not be checked"
+fr = "Courriel non envoyé\u00A0: la liste d'exclusion n'a pas pu être vérifiée"
+ctx = "label"
+screen = "wire workflow_action_reason"
+tier = "T3"
+state = "reviewed"
+note = "A label for the stored value `opt-out-check-failed` of workflowActionReason. The code that opens `actionResults[].reason` on a workflow run: the reason is an English sentence `<code>: <detail>` (the detail can name a number, a tag or a status). The portal shows the whole sentence as sent, under the code's label where it has one (the fallback codes of a text to the owner or a team member, the team push codes and the webhook signing code); an app shows the code's entry, never the detail."
 
 [wire.workflow_action_reason.postmark_missing]
 en = "Postmark missing"

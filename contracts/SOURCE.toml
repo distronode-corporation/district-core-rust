@@ -35,13 +35,13 @@ source_clean = true
 file_count = 14
 
 [sets.i18n]
-commit = "ea43f86efca5e06eafccfdd6739ade0a7e318bbb"
+commit = "73bbcf58c081120bab71afdcb2c66ed9dab6b6c6"
 source = "the service's localization facts (error sentences, wire value labels, formatting vectors), recorded by its contract tests"
 source_clean = true
 file_count = 3
 
 [sync]
-date = "2026-11-08"
+date = "2027-01-01"
 checksums = "SHA256SUMS"
 
 [[substitution]]

@@ -351,6 +351,14 @@
       "en": "This contact's email address is unconfirmed. Confirm it in the contact panel before emailing it.",
       "fr": "L'adresse courriel de ce contact n'est pas confirmée. Confirmez-la dans la fiche du contact avant de lui écrire."
     },
+    "message_send_in_progress": {
+      "en": "This message is still being sent. Check the conversation in a moment.",
+      "fr": "Ce message est toujours en cours d'envoi. Vérifiez la conversation dans un instant."
+    },
+    "message_send_unconfirmed": {
+      "en": "This message may already have been sent. Check the conversation before you send it again.",
+      "fr": "Ce message a peut-être déjà été envoyé. Vérifiez la conversation avant de l'envoyer de nouveau."
+    },
     "audition_busy": {
       "en": "Two auditions are already running for this workspace. End one and try again.",
       "fr": "Deux auditions sont déjà en cours pour cet espace de travail. Terminez-en une et réessayez."
@@ -358,6 +366,14 @@
     "audition_daily_cap": {
       "en": "This workspace has used today's auditions. You can audition again tomorrow.",
       "fr": "Cet espace de travail a utilisé toutes ses auditions pour aujourd'hui. Vous pourrez faire de nouvelles auditions demain."
+    },
+    "pin_conflict": {
+      "en": "Another change to the phone PIN was saved at the same moment. Check the PIN and try again.",
+      "fr": "Une autre modification du NIP téléphonique a été enregistrée au même moment. Vérifiez le NIP et réessayez."
+    },
+    "assurance_config_stale": {
+      "en": "Someone else saved the District Assurance configuration first. Review their changes and try again.",
+      "fr": "Quelqu'un d'autre a enregistré la configuration de District Assurance en premier. Passez ses modifications en revue et réessayez."
     },
     "audition_unavailable": {
       "en": "The audition can't start right now. Please try again in a moment.",
@@ -591,8 +607,8 @@
       "fr": "Ce numéro est déjà attribué à un autre espace de travail."
     },
     "provider_not_configured": {
-      "en": "No provider is connected to this workspace for that.",
-      "fr": "Aucun fournisseur n'est connecté à cet espace de travail pour cela."
+      "en": "No usable provider or phone number is available for this action. Check your settings.",
+      "fr": "Aucun fournisseur ou numéro de téléphone utilisable n'est disponible pour cette action. Vérifiez vos paramètres."
     },
     "provider_unsupported": {
       "en": "That provider is not supported here.",
@@ -611,8 +627,8 @@
       "fr": "Cela exige un fournisseur compatible SIP, c'est-à-dire Twilio ou Telnyx sur cet espace de travail."
     },
     "messaging_provider_not_configured": {
-      "en": "No messaging provider is connected to this workspace.",
-      "fr": "Aucun fournisseur de messagerie n'est connecté à cet espace de travail."
+      "en": "No usable account or sending number is available. Check your messaging settings.",
+      "fr": "Aucun compte ou numéro d'envoi utilisable n'est disponible. Vérifiez vos paramètres de messagerie."
     },
     "no_sending_number": {
       "en": "This workspace has no texting number yet. Add or buy one in Messaging settings.",
@@ -625,6 +641,10 @@
     "sending_domain_provider_changed": {
       "en": "This sending domain was set up with a different email provider. Remove it and connect it again to get the new DNS records.",
       "fr": "Ce domaine d'envoi a été configuré avec un autre fournisseur de courriel. Retirez-le, puis connectez-le de nouveau pour obtenir les nouvelles entrées DNS."
+    },
+    "sending_domain_is_hosted_mail": {
+      "en": "This domain is set up for District hosted mail, so it cannot also be connected as a custom sending domain.",
+      "fr": "Ce domaine est configuré pour le courriel hébergé de District. Il ne peut donc pas aussi être connecté comme domaine d'envoi personnalisé."
     },
     "whatsapp_unsupported": {
       "en": "WhatsApp is not available on this workspace's messaging account.",
@@ -666,9 +686,25 @@
       "en": "The carrier refused this registration. Fix the items listed and submit again.",
       "fr": "Le transporteur a refusé cette inscription. Corrigez les éléments indiqués, puis soumettez de nouveau."
     },
+    "registration_submitted": {
+      "en": "This registration had already been submitted for review. The details you just sent were not used.",
+      "fr": "Cette inscription avait déjà été soumise pour examen. Les renseignements que vous venez d'envoyer n'ont pas été utilisés."
+    },
     "carrier_error": {
       "en": "The carrier could not complete that. Please try again or contact support.",
       "fr": "Le transporteur n'a pas pu effectuer cette opération. Réessayez ou communiquez avec notre équipe de soutien."
+    },
+    "registration_not_recorded": {
+      "en": "The carrier has this registration, but we could not update it here. If it is still a draft, submit it again in a few minutes: it will not be filed twice. If it is not listed any more, contact support.",
+      "fr": "Le fournisseur a bien reçu cette inscription, mais nous n'avons pas pu la mettre à jour ici. Si elle est encore à l'état de brouillon, soumettez-la de nouveau dans quelques minutes : elle ne sera pas déposée deux fois. Si elle n'est plus dans la liste, communiquez avec notre équipe de soutien."
+    },
+    "registration_unclear": {
+      "en": "We do not know yet whether the carrier has this registration, because its answer did not reach us. Reload the page in a few minutes and check the status before you submit it again.",
+      "fr": "Nous ne savons pas encore si le fournisseur a bien reçu cette inscription, car sa réponse ne nous est pas parvenue. Rechargez la page dans quelques minutes et vérifiez l'état avant de la soumettre de nouveau."
+    },
+    "registration_other_account": {
+      "en": "The carrier account connected now has none of the records of this registration, so we did not submit it. They may be in another account. Please contact support.",
+      "fr": "Le compte de fournisseur actuellement connecté ne contient aucun élément de cette inscription, et nous ne l'avons donc pas soumise. Ces éléments se trouvent peut-être dans un autre compte. Communiquez avec notre équipe de soutien."
     },
     "carrier_funding": {
       "en": "The carrier account could not fund that purchase. Contact support.",
@@ -798,6 +834,10 @@
       "en": "This contact has opted out of calls from this workspace (DNC).",
       "fr": "Ce contact a choisi de ne plus recevoir d'appels de cet espace de travail (liste d'exclusion)."
     },
+    "campaign_daily_dial_cap_reached": {
+      "en": "This workspace has reached today's limit of campaign calls, so the rest of the list was not called. The limit resets at midnight UTC.",
+      "fr": "Cet espace de travail a atteint sa limite quotidienne d'appels de campagne; le reste de la liste n'a donc pas été appelé. La limite est remise à zéro à minuit UTC."
+    },
     "member_phone_invalid": {
       "en": "Enter a mobile number with its country code, for example +1 416 555 0123.",
       "fr": "Entrez un numéro de cellulaire avec son indicatif de pays, par exemple +1 416 555 0123."
@@ -811,8 +851,8 @@
       "fr": "Un code a été envoyé il y a moins d'une minute. Attendez un moment avant d'en demander un autre."
     },
     "member_phone_code_wrong": {
-      "en": "That code is not right. Check the text message and try again.",
-      "fr": "Ce code n'est pas le bon. Vérifiez le texto, puis réessayez."
+      "en": "That code is not right. Try again.",
+      "fr": "Ce code n'est pas le bon. Réessayez."
     },
     "member_phone_code_expired": {
       "en": "That code has expired or was already used. Send a new one.",
@@ -825,6 +865,10 @@
     "member_phone_cannot_text": {
       "en": "This business cannot send texts yet. Texts start once its number's text messaging is approved. Until then, alerts come by email and in the app.",
       "fr": "Cette entreprise ne peut pas encore envoyer de textos. L'envoi de textos commencera dès que la messagerie texte de son numéro sera approuvée. D'ici là, les alertes vous parviendront par courriel et dans l'application."
+    },
+    "member_phone_cannot_call": {
+      "en": "We cannot call this number with a code.",
+      "fr": "Nous ne pouvons pas appeler ce numéro pour donner un code."
     },
     "member_phone_opted_out": {
       "en": "This number has opted out of texts from this business, so no code can be sent to it.",
@@ -946,6 +990,10 @@
       "en": "No support project is connected to this workspace.",
       "fr": "Aucun projet de soutien n'est connecté à cet espace de travail."
     },
+    "linear_connection_changed": {
+      "en": "The Linear connection was changed meanwhile, so nothing was saved. Check it below and try again.",
+      "fr": "La connexion Linear a été modifiée entre-temps, alors rien n'a été enregistré. Vérifiez-la ci-dessous et réessayez."
+    },
     "service_not_configured": {
       "en": "That is not set up on this deployment yet.",
       "fr": "Cela n'est pas encore configuré sur ce déploiement."
@@ -1045,6 +1093,102 @@
     "knowledge_facts_limit": {
       "en": "This workspace has reached its limit of 300 facts. Remove some before adding more.",
       "fr": "Cet espace de travail a atteint sa limite de 300 faits. Supprimez-en avant d'en ajouter."
+    },
+    "mail_not_available": {
+      "en": "Hosted email is not available in this workspace's region yet.",
+      "fr": "Le courriel hébergé n'est pas encore offert dans la région de cet espace de travail."
+    },
+    "mail_not_configured": {
+      "en": "Reading email is not set up on this server yet. Try again later.",
+      "fr": "La lecture des courriels n'est pas encore configurée sur ce serveur. Réessayez plus tard."
+    },
+    "mail_no_mailbox": {
+      "en": "You do not have a hosted mailbox in this workspace.",
+      "fr": "Vous n'avez pas de boîte aux lettres hébergée dans cet espace de travail."
+    },
+    "mail_mailbox_not_ready": {
+      "en": "This mailbox is still being set up. Try again in a few minutes.",
+      "fr": "Cette boîte aux lettres est encore en cours de configuration. Réessayez dans quelques minutes."
+    },
+    "mail_attachment_too_large": {
+      "en": "That attachment is too large to download here. Open it in your mail app instead.",
+      "fr": "Cette pièce jointe est trop volumineuse pour être téléchargée ici. Ouvrez-la plutôt dans votre application de courriel."
+    },
+    "mail_too_many_files": {
+      "en": "This email has too many files to open one here. Open it in your mail app instead.",
+      "fr": "Ce courriel contient trop de fichiers pour en ouvrir un ici. Ouvrez-le plutôt dans votre application de courriel."
+    },
+    "mail_conversation_changed": {
+      "en": "This conversation has changed. Load it again, then try again.",
+      "fr": "Cette conversation a changé. Rechargez-la, puis réessayez."
+    },
+    "mail_draft_gone": {
+      "en": "This draft no longer exists. It was sent or deleted.",
+      "fr": "Ce brouillon n'existe plus. Il a été envoyé ou supprimé."
+    },
+    "mail_draft_changed": {
+      "en": "This draft was changed in another window. Load it again.",
+      "fr": "Ce brouillon a été modifié dans une autre fenêtre. Rechargez-le."
+    },
+    "mail_draft_again_later": {
+      "en": "This email cannot be written again yet. Try again in a few minutes.",
+      "fr": "Vous ne pouvez pas encore réécrire ce courriel. Réessayez dans quelques minutes."
+    },
+    "mail_too_many_drafts": {
+      "en": "You have 50 drafts. Delete one before you write a new email.",
+      "fr": "Vous avez 50 brouillons. Supprimez-en un avant d'écrire un nouveau courriel."
+    },
+    "mail_draft_file_size": {
+      "en": "A file can be 10 MB at most. One email can have 10 files, 25 MB in total.",
+      "fr": "Un fichier peut avoir au plus 10 Mo. Un courriel peut avoir 10 fichiers, 25 Mo au total."
+    },
+    "mail_draft_files_full": {
+      "en": "The files in your drafts take up 50 MB. Remove some before you add more.",
+      "fr": "Les fichiers de vos brouillons occupent 50 Mo. Retirez-en avant d'en ajouter."
+    },
+    "mail_draft_file_type": {
+      "en": "This type of file cannot be sent. You can send pictures, PDF, Word, Excel and PowerPoint files.",
+      "fr": "Ce type de fichier ne peut pas être envoyé. Vous pouvez envoyer des images et des fichiers PDF, Word, Excel et PowerPoint."
+    },
+    "mail_cannot_send_as": {
+      "en": "Not sent. You cannot send from this address at the moment.",
+      "fr": "Non envoyé. Vous ne pouvez pas envoyer à partir de cette adresse pour le moment."
+    },
+    "mail_sender_changed": {
+      "en": "Not sent. You can no longer send from this address. Choose another one in From.",
+      "fr": "Non envoyé. Vous ne pouvez plus envoyer à partir de cette adresse. Choisissez-en une autre dans le champ De."
+    },
+    "mail_no_recipient": {
+      "en": "Not sent. Add an address in To.",
+      "fr": "Non envoyé. Ajoutez une adresse dans le champ À."
+    },
+    "mail_bad_recipient": {
+      "en": "Not sent. One of the addresses is not valid.",
+      "fr": "Non envoyé. Une des adresses n'est pas valide."
+    },
+    "mail_too_many_recipients": {
+      "en": "Not sent. An email can have 20 recipients at most, Cc and Bcc included.",
+      "fr": "Non envoyé. Un courriel peut avoir 20 destinataires au plus, Cc et Cci compris."
+    },
+    "mail_opted_out": {
+      "en": "Not sent. One of the recipients does not want messages from this workspace.",
+      "fr": "Non envoyé. Un des destinataires ne veut pas recevoir de messages de cet espace de travail."
+    },
+    "mail_files_left_out": {
+      "en": "Some files of the original email cannot be sent.",
+      "fr": "Certains fichiers du courriel d'origine ne peuvent pas être envoyés."
+    },
+    "mail_daily_limit": {
+      "en": "Not sent. You have reached the limit of 200 recipients in 24 hours.",
+      "fr": "Non envoyé. Vous avez atteint la limite de 200 destinataires en 24 heures."
+    },
+    "mail_send_refused": {
+      "en": "Not sent. The email was refused. Check the addresses and the files, then try again.",
+      "fr": "Non envoyé. Le courriel a été refusé. Vérifiez les adresses et les fichiers, puis réessayez."
+    },
+    "mail_send_busy": {
+      "en": "Not sent. Too many emails are being sent right now. Try again in a minute.",
+      "fr": "Non envoyé. Trop de courriels sont envoyés en ce moment. Réessayez dans une minute."
     }
   }
 }

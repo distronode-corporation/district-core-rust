@@ -120,6 +120,7 @@ pub(crate) fn label(locale: Locale, category: WireCategory, value: &str) -> Opti
         (WireCategory::WorkflowActionReason, "no-provider-credentials") => s::wire_workflow_action_reason_no_provider_credentials(locale),
         (WireCategory::WorkflowActionReason, "no-recipient") => s::wire_workflow_action_reason_no_recipient(locale),
         (WireCategory::WorkflowActionReason, "no-sending-number") => s::wire_workflow_action_reason_no_sending_number(locale),
+        (WireCategory::WorkflowActionReason, "opt-out-check-failed") => s::wire_workflow_action_reason_opt_out_check_failed(locale),
         (WireCategory::WorkflowActionReason, "postmark-missing") => s::wire_workflow_action_reason_postmark_missing(locale),
         (WireCategory::WorkflowActionReason, "push-lookup-failed") => s::wire_workflow_action_reason_push_lookup_failed(locale),
         (WireCategory::WorkflowActionReason, "push-not-delivered") => s::wire_workflow_action_reason_push_not_delivered(locale),

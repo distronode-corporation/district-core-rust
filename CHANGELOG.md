@@ -17,6 +17,27 @@ variant, or a field of one. Those take a new major version.
 
 ## [Unreleased]
 
+### Added
+
+- 36 error messages of the service, in English and French: 25 for hosted mail (mailboxes,
+  drafts, files, recipients and sending, and a domain that hosted mail already uses), four for
+  a carrier registration (already submitted, not confirmed yet, filed but not updated here, and
+  one the connected carrier account has no records of), two for a message that is still being
+  sent or may have been sent already, and one each for a campaign's daily limit of calls, a
+  phone that cannot be called with a code, and a phone PIN, a Linear connection or a District
+  Assurance configuration that somebody else changed meanwhile. Until now these codes read as
+  the general message.
+- A label for a workflow email that was not sent because the do-not-contact list could not be
+  checked.
+
+### Changed
+
+- Three error messages say what to do next: when no usable provider or phone number is there,
+  when no account or number can send the message, and when the code for a phone is wrong (the
+  code can come by call too, so the message no longer names a text).
+- A workflow step that was not sent because of the do-not-contact list says so in a full
+  sentence (it said "DNC").
+
 ## [14.1.0] - 2026-12-26
 
 A minor release: additions an app may read, and nothing an app calls or implements
